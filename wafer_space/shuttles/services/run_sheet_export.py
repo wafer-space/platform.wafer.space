@@ -19,8 +19,9 @@ if TYPE_CHECKING:
 
 
 def _precheck(project: Project) -> ManufacturabilityCheck | None:
-    """The check that defines the project's state: the submitted file's
-    latest check, else the active file's, else the project's latest."""
+    """The check that defines the project's state: the latest check of the
+    submitted file (or, unsubmitted, the active file), else the project's
+    latest check of any file."""
     target = project.submitted_file or project.files.filter(is_active=True).first()
     check = (
         target.manufacturability_checks.order_by("-created_at").first()

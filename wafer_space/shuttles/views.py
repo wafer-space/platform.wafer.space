@@ -421,17 +421,16 @@ class RemoveAssignmentView(StaffRequiredMixin, View):
             )
 
 
-_BEARER = "Bearer "
-
-
 def run_sheet_token_ok(header: str) -> bool:
-    """Whether the Authorization ``header`` holds the run-sheet token: its
-    SHA-256 equals settings.RUN_SHEET_TOKEN_SHA256 (compared in constant
-    time). Always False while the setting is None."""
+    """Whether the Authorization ``header`` holds the run-sheet token: the
+    Bearer scheme (any case, RFC 9110) and a token whose SHA-256 equals
+    settings.RUN_SHEET_TOKEN_SHA256 (compared in constant time). Always
+    False while the setting is None."""
     expected = settings.RUN_SHEET_TOKEN_SHA256
-    if not expected or not header.startswith(_BEARER):
+    scheme, _, token = header.partition(" ")
+    if not expected or scheme.lower() != "bearer":
         return False
-    token = header.removeprefix(_BEARER).strip()
+    token = token.strip()
     digest = hashlib.sha256(token.encode()).hexdigest()
     return bool(token) and hmac.compare_digest(digest, expected.lower())
 

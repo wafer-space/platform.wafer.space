@@ -44,6 +44,14 @@ class TestRunSheetAccess:
 
         assert response.status_code == HTTPStatus.OK
 
+    @pytest.mark.parametrize("scheme", ["bearer", "BEARER"])
+    def test_the_scheme_name_is_case_insensitive(self, client, scheme):
+        ShuttleFactory(name="G853")
+
+        response = get(client, "G853", auth=f"{scheme} {SHEET_BEARER}")
+
+        assert response.status_code == HTTPStatus.OK
+
     def test_response_is_not_cached(self, client):
         ShuttleFactory(name="G851")
 
