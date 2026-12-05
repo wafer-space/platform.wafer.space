@@ -10,25 +10,29 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from typing import Any
 
+from django.db.models import Prefetch
+
+from wafer_space.projects.models import ManufacturabilityCheck
 from wafer_space.projects.models import Project
+from wafer_space.projects.models import ProjectFile
 from wafer_space.shuttles.models import ShuttleSlot
 
 if TYPE_CHECKING:
-    from wafer_space.projects.models import ManufacturabilityCheck
     from wafer_space.shuttles.models import Shuttle
 
 
 def _precheck(project: Project) -> ManufacturabilityCheck | None:
     """The check that defines the project's state: the latest check of the
     submitted file (or, unsubmitted, the active file), else the project's
-    latest check of any file."""
-    target = project.submitted_file or project.files.filter(is_active=True).first()
-    check = (
-        target.manufacturability_checks.order_by("-created_at").first()
-        if target is not None
-        else None
+    latest check of any file. Reads only what run_sheet_data prefetched:
+    the project's files in upload order and its checks newest first."""
+    target = project.submitted_file_id or next(
+        (f.pk for f in project.files.all() if f.is_active), None
     )
-    return check or project.manufacturability_checks.order_by("-created_at").first()
+    checks = list(project.manufacturability_checks.all())
+    return next((c for c in checks if c.project_file_id == target), None) or next(
+        iter(checks), None
+    )
 
 
 def _project(project: Project) -> dict[str, Any]:
@@ -71,7 +75,16 @@ def run_sheet_data(shuttle: Shuttle) -> dict[str, list[dict[str, Any]]]:
     projects = (
         Project.objects.exclude(status=Project.Status.CANCELLED)
         .select_related("shuttle", "user")
-        .prefetch_related("shuttle_slots")
+        .prefetch_related(
+            "shuttle_slots",
+            Prefetch("files", queryset=ProjectFile.objects.order_by("uploaded_at")),
+            Prefetch(
+                "manufacturability_checks",
+                queryset=ManufacturabilityCheck.objects.without_logs().order_by(
+                    "-created_at", "-pk"
+                ),
+            ),
+        )
         .order_by("created_at")
     )
     slots = ShuttleSlot.objects.filter(shuttle=shuttle).order_by("row", "column")

@@ -432,7 +432,9 @@ def run_sheet_token_ok(header: str) -> bool:
         return False
     token = token.strip()
     digest = hashlib.sha256(token.encode()).hexdigest()
-    return bool(token) and hmac.compare_digest(digest, expected.lower())
+    return bool(token) and hmac.compare_digest(
+        digest.encode(), expected.lower().encode()
+    )
 
 
 class RunSheetExportView(View):

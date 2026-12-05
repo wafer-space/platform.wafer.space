@@ -6,6 +6,8 @@ import hashlib
 from http import HTTPStatus
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from wafer_space.core.enums import SlotSize
@@ -19,6 +21,7 @@ from wafer_space.shuttles.tests.factories import ShuttleFactory
 
 SHEET_BEARER = "test-run-sheet-bearer"
 BEARER_SHA256 = hashlib.sha256(SHEET_BEARER.encode()).hexdigest()
+MANY_PROJECTS = 5
 
 
 @pytest.fixture
@@ -67,6 +70,7 @@ class TestRunSheetAccess:
             "Bearer ",
             "Bearer wrong-token",
             f"Basic {SHEET_BEARER}",
+            f"Bearer {SHEET_BEARER} extra",
             SHEET_BEARER,
         ],
     )
@@ -84,11 +88,22 @@ class TestRunSheetAccess:
 
 
 @pytest.mark.django_db
-def test_page_is_disabled_without_the_setting(client, settings):
-    settings.RUN_SHEET_TOKEN_SHA256 = None
+@pytest.mark.parametrize("setting", [None, ""])
+def test_page_is_disabled_without_the_setting(client, settings, setting):
+    settings.RUN_SHEET_TOKEN_SHA256 = setting
     ShuttleFactory(name="G853")
 
     response = get(client, "G853")
+
+    assert response.status_code == HTTPStatus.NOT_FOUND
+
+
+@pytest.mark.django_db
+def test_a_non_ascii_setting_is_not_found_not_an_error(client, settings):
+    settings.RUN_SHEET_TOKEN_SHA256 = "é" * 64
+    ShuttleFactory(name="G859")
+
+    response = get(client, "G859")
 
     assert response.status_code == HTTPStatus.NOT_FOUND
 
@@ -189,3 +204,64 @@ class TestRunSheetData:
         (got,) = get(client, "G858").json()["projects"]
 
         assert (got["precheck_status"], got["precheck_ok"]) == ("finished", True)
+
+    def test_precheck_is_the_submitted_files_check_over_a_newer_one(self, client):
+        ShuttleFactory(name="G860")
+        project = ProjectFactory()
+        submitted = ProjectFileFactory(project=project, is_active=False)
+        active = ProjectFileFactory(project=project, is_active=True)
+        check(project, submitted, is_manufacturable=True)
+        check(project, active, is_manufacturable=False)  # newer, not submitted
+        project.submitted_file = submitted
+        project.save(update_fields=["submitted_file"])
+
+        (got,) = get(client, "G860").json()["projects"]
+
+        assert got["precheck_ok"] is True
+
+    def test_precheck_falls_back_to_the_projects_latest_check(self, client):
+        ShuttleFactory(name="G861")
+        project = ProjectFactory()
+        old = ProjectFileFactory(project=project, is_active=False)
+        ProjectFileFactory(project=project, is_active=True)  # no check yet
+        check(project, old, is_manufacturable=False)
+
+        (got,) = get(client, "G861").json()["projects"]
+
+        assert (got["precheck_status"], got["precheck_ok"]) == ("finished", False)
+
+    def test_queries_do_not_grow_with_the_projects(self, client):
+        shuttle = ShuttleFactory(name="G862")
+
+        def add_project(column: int) -> None:
+            project = ProjectFactory(shuttle=shuttle)
+            file = ProjectFileFactory(project=project, is_active=True)
+            check(project, file, is_manufacturable=True)
+            ShuttleSlot.objects.create(
+                shuttle=shuttle,
+                row=0,
+                column=column,
+                slot_size=SlotSize.FULL,
+                status=ShuttleSlot.Status.OCCUPIED,
+                project=project,
+            )
+
+        add_project(0)
+        with CaptureQueriesContext(connection) as one:
+            get(client, "G862")
+        for column in range(1, MANY_PROJECTS):
+            add_project(column)
+        with CaptureQueriesContext(connection) as many:
+            got = get(client, "G862").json()
+
+        assert len(got["projects"]) == MANY_PROJECTS
+        assert len(many.captured_queries) == len(one.captured_queries)
+
+
+def check(project, file, *, is_manufacturable: bool) -> ManufacturabilityCheck:
+    return ManufacturabilityCheckFactory(
+        project=project,
+        project_file=file,
+        status=ManufacturabilityCheck.Status.FINISHED,
+        is_manufacturable=is_manufacturable,
+    )
