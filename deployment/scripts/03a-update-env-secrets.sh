@@ -128,7 +128,10 @@ if [ -f "$SECRETS_DIR/run-sheet-token-sha256" ]; then
     fi
     echo "✓ Updated run-sheet token SHA-256"
 else
-    echo "- No run-sheet-token-sha256 secret: the run-sheet page stays off (required in prod)"
+    # No secret: drop any old digest so a removed token stops working.
+    sed -i "/^RUN_SHEET_TOKEN_SHA256=/d" "$ENV_FILE"
+    echo "- No run-sheet-token-sha256 secret: the run-sheet page is off" \
+        "(prod requires it and will not start; to revoke there, put a new digest in the secrets repo)"
 fi
 
 # Generate CELERY_BROKER_URL from DATABASE_URL
