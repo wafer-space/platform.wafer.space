@@ -114,6 +114,23 @@ else
 fi
 echo "✓ Updated LinkedIn OAuth secret"
 
+# Read the run-sheet token's SHA-256 (prod only: stage leaves the page off)
+if [ -f "$SECRETS_DIR/run-sheet-token-sha256" ]; then
+    RUN_SHEET_SHA256=$(tr -d '\n' < "$SECRETS_DIR/run-sheet-token-sha256")
+    if ! [[ "$RUN_SHEET_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "Error: $SECRETS_DIR/run-sheet-token-sha256 is not one 64-character hex digest"
+        exit 1
+    fi
+    if grep -q "^RUN_SHEET_TOKEN_SHA256=" "$ENV_FILE"; then
+        sed -i "s|^RUN_SHEET_TOKEN_SHA256=.*|RUN_SHEET_TOKEN_SHA256=$RUN_SHEET_SHA256|" "$ENV_FILE"
+    else
+        echo "RUN_SHEET_TOKEN_SHA256=$RUN_SHEET_SHA256" >> "$ENV_FILE"
+    fi
+    echo "✓ Updated run-sheet token SHA-256"
+else
+    echo "- No run-sheet-token-sha256 secret: the run-sheet page stays off (required in prod)"
+fi
+
 # Generate CELERY_BROKER_URL from DATABASE_URL
 if grep -q "^DATABASE_URL=" "$ENV_FILE"; then
     DATABASE_URL=$(grep "^DATABASE_URL=" "$ENV_FILE" | cut -d'=' -f2-)

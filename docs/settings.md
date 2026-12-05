@@ -259,6 +259,7 @@ export DJANGO_SETTINGS_MODULE=config.settings.prod
 | `GOOGLE_CLIENT_SECRET` | **Required** | Not needed | **Required** | **Required** | From secrets repo |
 | `LINKEDIN_CLIENT_SECRET` | **Required** | Not needed | **Required** | **Required** | From secrets repo |
 | `DISCORD_CLIENT_SECRET` | **Required** | Not needed | **Required** | **Required** | From secrets repo |
+| `RUN_SHEET_TOKEN_SHA256` | Not needed | Not needed | Not needed | **Required** | From secrets repo (`run-sheet-token-sha256`): the SHA-256 hex of the run-sheet page's bearer token; unset, the run-sheet page is off (404) |
 
 ## Secrets Management
 
