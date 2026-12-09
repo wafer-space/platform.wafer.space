@@ -67,6 +67,13 @@ def connect(base_url: str) -> tuple[http.client.HTTPConnection, str]:
         # Never echo the URL: it holds credentials this script would drop.
         msg = "--url has a user name or password: give the site's base URL"
         raise SetSlotError(msg)
+    if parts.scheme in {"http", "https"} and not parts.hostname:
+        msg = f"{base_url} has no host name"
+        raise SetSlotError(msg)
+    if not parts.path.isascii():
+        # http.client sends the request line as ASCII and would raise.
+        msg = f"{base_url} has a non-ASCII path: percent-encode it"
+        raise SetSlotError(msg)
     try:
         port = parts.port
     except ValueError as exc:  # e.g. https://host:abc

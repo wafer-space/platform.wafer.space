@@ -115,6 +115,18 @@ def test_needs_a_slot_or_clear():
         main(["G880", "ABCD"])
 
 
+@pytest.mark.parametrize(
+    ("url", "error"),
+    [
+        ("https:///", "has no host name"),
+        ("https://platform.wafer.space/ü", "non-ASCII path"),
+    ],
+)
+def test_a_malformed_url_is_an_error_not_a_traceback(url, error):
+    with pytest.raises(SetSlotError, match=error):
+        connect(url)
+
+
 URL_USERINFO = "not-a-real-credential"
 
 
