@@ -15,6 +15,7 @@ from http import HTTPStatus
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Q
 
 from wafer_space.projects.models import Project
 from wafer_space.shuttles.models import Shuttle
@@ -64,12 +65,19 @@ def project_label(project: Project) -> str:
     return project.project_id or str(project.pk)
 
 
-def find_project(shuttle: Shuttle, ref: str) -> Project:
+def find_project(shuttle: Shuttle, ref: str, *, clearing: bool = False) -> Project:
     """The non-cancelled project on ``shuttle`` that ``ref`` names: its UUID,
-    or its project code (unique per shuttle, any case)."""
-    projects = Project.objects.filter(shuttle=shuttle).exclude(
-        status=Project.Status.CANCELLED
-    )
+    or its project code (unique per shuttle, any case). When ``clearing``,
+    also any project holding a slot of ``shuttle``, so a slot left behind
+    by a project since cancelled or moved to another shuttle can be freed:
+    nothing else releases those."""
+    wanted = Q(shuttle=shuttle) & ~Q(status=Project.Status.CANCELLED)
+    if clearing:
+        wanted |= Q(
+            shuttle_slots__shuttle=shuttle,
+            shuttle_slots__status=ShuttleSlot.Status.RESERVED,
+        )
+    projects = Project.objects.filter(wanted).distinct()
     ref = ref.strip()
     try:
         projects = projects.filter(pk=uuid.UUID(ref))
@@ -91,12 +99,18 @@ def set_project_slot(
     """Put the project ``project_ref`` names in the slot at ``position``
     (e.g. "B3") of ``shuttle``, releasing any other slot it holds there; an
     empty ``position`` releases them all. A slot held by another project is
-    taken only with ``replace``. Raises SlotApiError, changing nothing."""
+    taken only with ``replace``. Raises SlotApiError, changing nothing.
+
+    Only an exactly empty ``position`` clears: a blank one such as " " (a
+    padded empty spreadsheet cell) is refused, not taken as "none"."""
+    if position and not position.strip():
+        msg = 'A blank slot is not a position: send "" to free the slot'
+        raise SlotApiError(msg, HTTPStatus.BAD_REQUEST)
     position = position.strip().upper()
     with transaction.atomic():
         # Lock the shuttle's slots so concurrent calls cannot interleave.
         slots = list(ShuttleSlot.objects.select_for_update().filter(shuttle=shuttle))
-        project = find_project(shuttle, project_ref)
+        project = find_project(shuttle, project_ref, clearing=not position)
         target = None
         replaced = ""
         warning = ""

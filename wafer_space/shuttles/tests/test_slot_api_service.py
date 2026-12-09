@@ -5,6 +5,7 @@ from __future__ import annotations
 from http import HTTPStatus
 
 import pytest
+from django.utils import timezone
 
 from wafer_space.core.enums import SlotSize
 from wafer_space.projects.models import Project
@@ -153,3 +154,67 @@ class TestSetProjectSlot:
         set_project_slot(shuttle, str(project.pk), "A1")
 
         assert slot_at(shuttle, "A1").reserved_by is None
+
+    def test_a_blank_position_is_refused_not_a_clear(self, shuttle):
+        project = ProjectFactory(shuttle=shuttle)
+        slot_at(shuttle, "A1").reserve(project, None)
+
+        with pytest.raises(SlotApiError) as excinfo:
+            set_project_slot(shuttle, str(project.pk), " ")
+
+        assert excinfo.value.status == HTTPStatus.BAD_REQUEST
+        assert held_by(shuttle, project) == ["A1"]
+
+    def test_an_archived_project_is_a_conflict(self, shuttle):
+        project = ProjectFactory(shuttle=shuttle, archived_at=timezone.now())
+
+        with pytest.raises(SlotApiError) as excinfo:
+            set_project_slot(shuttle, str(project.pk), "A1")
+
+        assert excinfo.value.status == HTTPStatus.CONFLICT
+
+    def test_a_test_only_shuttle_is_a_conflict(self):
+        shuttle = ShuttleFactory(name="G873", is_test_only=True)
+        ShuttleSlot.objects.create(shuttle=shuttle, slot_size=SlotSize.FULL)
+        project = ProjectFactory(shuttle=shuttle)
+
+        with pytest.raises(SlotApiError) as excinfo:
+            set_project_slot(shuttle, str(project.pk), "A1")
+
+        assert excinfo.value.status == HTTPStatus.CONFLICT
+
+
+@pytest.mark.django_db
+class TestClearingALeftBehindSlot:
+    """Nothing else frees the slot of a project since cancelled or moved to
+    another shuttle, so clearing finds any project holding a slot."""
+
+    def test_clears_the_slot_of_a_cancelled_project(self, shuttle):
+        project = ProjectFactory(shuttle=shuttle, project_id="GONE")
+        slot_at(shuttle, "A1").reserve(project, None)
+        Project.objects.filter(pk=project.pk).update(status=Project.Status.CANCELLED)
+
+        result = set_project_slot(shuttle, "GONE", "")
+
+        assert (result.released, held_by(shuttle, project)) == (["A1"], [])
+
+    def test_clears_the_slot_of_a_project_moved_away(self, shuttle):
+        project = ProjectFactory(shuttle=shuttle)
+        slot_at(shuttle, "A1").reserve(project, None)
+        Project.objects.filter(pk=project.pk).update(
+            shuttle=ShuttleFactory(name="G874")
+        )
+
+        result = set_project_slot(shuttle, str(project.pk), "")
+
+        assert (result.released, held_by(shuttle, project)) == (["A1"], [])
+
+    def test_a_cancelled_project_is_still_not_placed(self, shuttle):
+        project = ProjectFactory(shuttle=shuttle)
+        slot_at(shuttle, "A1").reserve(project, None)
+        Project.objects.filter(pk=project.pk).update(status=Project.Status.CANCELLED)
+
+        with pytest.raises(SlotApiError) as excinfo:
+            set_project_slot(shuttle, str(project.pk), "B1")
+
+        assert excinfo.value.status == HTTPStatus.NOT_FOUND

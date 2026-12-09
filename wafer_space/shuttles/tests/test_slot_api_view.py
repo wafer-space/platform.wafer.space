@@ -129,6 +129,7 @@ class TestSetSlotRequests:
             {"project": "", "slot": "A1"},
             {"project": "ABCD"},  # a missing slot must not clear the slot
             {"project": "ABCD", "slot": None},
+            {"project": "ABCD", "slot": " "},  # blank is not "" (clear)
             {"project": "ABCD", "slot": "A1", "replace": "yes"},
         ],
     )
