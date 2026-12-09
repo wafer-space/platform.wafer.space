@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Set the shuttle slot of a project on platform.wafer.space.
+
+Needs only the Python standard library, so it can be copied anywhere::
+
+    export SLOT_API_TOKEN=...            # or --token-file PATH
+    python3 set_slot.py G803 ABCD B3     # put project ABCD in slot B3
+    python3 set_slot.py G803 ABCD --clear
+    python3 set_slot.py G803 ABCD B3 --replace   # B3 holds another project
+
+PROJECT is the project's 4-character code or its UUID. Setting a slot frees
+any other slot the project held on that shuttle. The token is never taken on
+the command line, where other users could read it in the process list.
+
+The platform answers 404 to a wrong token, so a 404 without a JSON error
+means a wrong token, the endpoint switched off, or an unknown shuttle.
+
+Exit status: 0 set, 1 refused or failed, 2 bad usage.
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import json
+import os
+import sys
+import urllib.parse
+from dataclasses import dataclass
+from http import HTTPStatus
+from pathlib import Path
+from typing import Any
+
+DEFAULT_URL = "https://platform.wafer.space"
+BEARER_ENV = "SLOT_API_TOKEN"
+TIMEOUT_S = 30
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+class SetSlotError(Exception):
+    """The platform refused the request, or it could not be made."""
+
+
+@dataclass(frozen=True)
+class SlotChange:
+    """The change to ask for: put ``project`` in ``slot`` ("" for none)."""
+
+    shuttle: str
+    project: str
+    slot: str
+    replace: bool = False
+
+
+def connect(base_url: str) -> tuple[http.client.HTTPConnection, str]:
+    """A connection to ``base_url`` and its path prefix. HTTPS only, except
+    to this machine, so the token never crosses the network in clear."""
+    parts = urllib.parse.urlsplit(base_url)
+    if parts.scheme == "https" and parts.hostname:
+        connection: http.client.HTTPConnection = http.client.HTTPSConnection(
+            parts.hostname, parts.port, timeout=TIMEOUT_S
+        )
+    elif parts.scheme == "http" and parts.hostname in LOCAL_HOSTS:
+        connection = http.client.HTTPConnection(
+            parts.hostname, parts.port, timeout=TIMEOUT_S
+        )
+    else:
+        msg = f"{base_url} is not an https:// URL: refusing to send the token"
+        raise SetSlotError(msg)
+    return connection, parts.path.rstrip("/")
+
+
+def set_slot(base_url: str, token: str, change: SlotChange) -> dict[str, Any]:
+    """POST ``change`` and return the platform's JSON answer. http.client
+    never follows redirects, so the token goes to ``base_url``'s host only."""
+    connection, prefix = connect(base_url)
+    name = urllib.parse.quote(change.shuttle, safe="")
+    body = json.dumps(
+        {"project": change.project, "slot": change.slot, "replace": change.replace}
+    )
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    try:
+        connection.request(
+            "POST", f"{prefix}/shuttles/{name}/set-slot.json", body, headers
+        )
+        response = connection.getresponse()
+        data = response.read()
+    except OSError as exc:  # includes timeouts, refused connections, TLS errors
+        msg = f"Request to {base_url} failed: {exc}"
+        raise SetSlotError(msg) from exc
+    finally:
+        connection.close()
+    try:
+        answer = json.loads(data)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        answer = None
+    if response.status != HTTPStatus.OK or not isinstance(answer, dict):
+        raise SetSlotError(error_message(response.status, answer))
+    return answer
+
+
+def error_message(status: int, answer: object) -> str:
+    """The platform's JSON error, else a hint from the status."""
+    error = answer.get("error") if isinstance(answer, dict) else None
+    if error:
+        return f"HTTP {status}: {error}"
+    if status == HTTPStatus.NOT_FOUND:
+        return (
+            "HTTP 404: wrong token, slot API switched off on the platform, "
+            "or no such shuttle"
+        )
+    if HTTPStatus.MULTIPLE_CHOICES <= status < HTTPStatus.BAD_REQUEST:
+        return f"HTTP {status}: redirected, not followed: is --url right?"
+    if status == HTTPStatus.OK:
+        return "HTTP 200 but the answer is not JSON: is --url right?"
+    return f"HTTP {status}: the platform refused the request"
+
+
+def read_token(token_file: str | None) -> str:
+    """The token from ``token_file``, else from $SLOT_API_TOKEN."""
+    if token_file:
+        token = Path(token_file).read_text(encoding="utf-8").strip()
+    else:
+        token = os.environ.get(BEARER_ENV, "").strip()
+    if not token:
+        source = token_file or f"${BEARER_ENV}"
+        msg = f"No token: {source} is empty or unset"
+        raise SetSlotError(msg)
+    return token
+
+
+def describe(result: dict[str, Any]) -> str:
+    """One line per fact the platform reported."""
+    project = result["project"]
+    label = project["project_id"] or project["uuid"]
+    where = f"slot {result['slot']}" if result["slot"] else "no slot"
+    lines = [f"{result['shuttle']}: {label} ({project['name']}) is now in {where}"]
+    if result["released"]:
+        lines.append(f"released: {', '.join(result['released'])}")
+    if result["replaced"]:
+        lines.append(f"replaced project: {result['replaced']}")
+    if result["warning"]:
+        lines.append(f"warning: {result['warning']}")
+    return "\n".join(lines) + "\n"
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Set the shuttle slot of a project on platform.wafer.space.",
+        epilog=f"The token is read from --token-file or ${BEARER_ENV}.",
+    )
+    parser.add_argument("shuttle", help="Shuttle name, e.g. G803")
+    parser.add_argument("project", help="Project code (e.g. ABCD) or UUID")
+    parser.add_argument("slot", nargs="?", default="", help="Slot, e.g. B3")
+    parser.add_argument(
+        "--clear", action="store_true", help="Free the project's slot instead"
+    )
+    parser.add_argument(
+        "--replace",
+        action="store_true",
+        help="Take the slot even if another project holds it",
+    )
+    parser.add_argument(
+        "--token-file", help=f"File holding the token (else ${BEARER_ENV})"
+    )
+    parser.add_argument("--url", default=DEFAULT_URL, help=f"Default: {DEFAULT_URL}")
+    args = parser.parse_args(argv)
+    if bool(args.slot) == args.clear:
+        parser.error("give a SLOT or --clear, not both or neither")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point; returns the exit status."""
+    args = parse_args(argv)
+    try:
+        change = SlotChange(args.shuttle, args.project, args.slot, args.replace)
+        result = set_slot(args.url, read_token(args.token_file), change)
+    except (SetSlotError, OSError) as exc:
+        sys.stderr.write(f"set_slot: {exc}\n")
+        return 1
+    sys.stdout.write(describe(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
