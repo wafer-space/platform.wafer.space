@@ -8,9 +8,11 @@ Needs only the Python standard library, so it can be copied anywhere::
     python3 set_slot.py G803 ABCD --clear
     python3 set_slot.py G803 ABCD B3 --replace   # B3 holds another project
 
-PROJECT is the project's 4-character code or its UUID. Setting a slot frees
-any other slot the project held on that shuttle. The token is never taken on
-the command line, where other users could read it in the process list.
+PROJECT is the project's 4-character code or its UUID. SET means ONLY this
+slot: any other slot the project had reserved on that shuttle is freed (and
+listed as "released"), even if staff gave it several on purpose. Occupied
+slots are never touched. The token is never taken on the command line,
+where other users could read it in the process list.
 
 The platform answers 404 to a wrong token, so a 404 without a JSON error
 means a wrong token, the endpoint switched off, or an unknown shuttle.
@@ -35,8 +37,9 @@ DEFAULT_URL = "https://platform.wafer.space"
 BEARER_ENV = "SLOT_API_TOKEN"
 TIMEOUT_S = 30
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
-# The keys describe() reads from a successful answer.
-ANSWER_KEYS = {"shuttle", "project", "slot", "released", "replaced", "warning"}
+# The string fields describe() reads from a successful answer and its project.
+ANSWER_TEXT = ("shuttle", "slot", "replaced", "warning")
+PROJECT_TEXT = ("uuid", "project_id", "name")
 
 
 class SetSlotError(Exception):
@@ -57,6 +60,9 @@ def connect(base_url: str) -> tuple[http.client.HTTPConnection, str]:
     """A connection to ``base_url`` and its path prefix. HTTPS only, except
     to this machine, so the token never crosses the network in clear."""
     parts = urllib.parse.urlsplit(base_url)
+    if parts.query or parts.fragment:
+        msg = f"{base_url} has a query or fragment: give the site's base URL"
+        raise SetSlotError(msg)
     try:
         port = parts.port
     except ValueError as exc:  # e.g. https://host:abc
@@ -106,10 +112,25 @@ def set_slot(base_url: str, token: str, change: SlotChange) -> dict[str, Any]:
         answer = None
     if response.status != HTTPStatus.OK or not isinstance(answer, dict):
         raise SetSlotError(error_message(response.status, answer))
-    if answer.get("success") is not True or not answer.keys() >= ANSWER_KEYS:
+    if not is_set_slot_answer(answer):
         msg = "HTTP 200 but not a set-slot answer: is --url right?"
         raise SetSlotError(msg)
     return answer
+
+
+def is_set_slot_answer(answer: dict[str, Any]) -> bool:
+    """Whether ``answer`` is a set-slot success with every field describe()
+    reads, of the right type (not, say, a proxy's or another version's)."""
+    project = answer.get("project")
+    released = answer.get("released")
+    return (
+        answer.get("success") is True
+        and all(isinstance(answer.get(key), str) for key in ANSWER_TEXT)
+        and isinstance(project, dict)
+        and all(isinstance(project.get(key), str) for key in PROJECT_TEXT)
+        and isinstance(released, list)
+        and all(isinstance(position, str) for position in released)
+    )
 
 
 def error_message(status: int, answer: object) -> str:
@@ -167,7 +188,11 @@ def describe(result: dict[str, Any]) -> str:
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Set the shuttle slot of a project on platform.wafer.space.",
+        description=(
+            "Set the shuttle slot of a project on platform.wafer.space. The "
+            "project ends up with only this slot: any other slot it had "
+            "reserved on the shuttle is freed."
+        ),
         epilog=f"The token is read from --token-file or ${BEARER_ENV}.",
     )
     parser.add_argument("shuttle", help="Shuttle name, e.g. G803")

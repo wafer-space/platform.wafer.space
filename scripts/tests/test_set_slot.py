@@ -124,6 +124,11 @@ def test_rejects_meaningless_arguments(argv):
         main(argv)
 
 
+def test_a_url_with_a_query_is_refused():
+    with pytest.raises(SetSlotError, match="query or fragment"):
+        connect("https://platform.wafer.space/?x=1")
+
+
 def test_a_bad_port_is_an_error_not_a_traceback():
     with pytest.raises(SetSlotError, match="not a valid URL"):
         connect("https://platform.wafer.space:abc")
@@ -183,10 +188,19 @@ def fake_platform(request):
     server.server_close()
 
 
+# Every key of a set-slot answer, but "project" is a string, not an object:
+# describe() used to raise TypeError on it.
+FLAT_PROJECT = (
+    b'{"success": true, "shuttle": "G880", "project": "ABCD", "slot": "A1", '
+    b'"released": [], "replaced": "", "warning": ""}'
+)
+
+
 @pytest.mark.parametrize(
     ("fake_platform", "error"),
     [
         ((b'{"success": true}', 17), "not a set-slot answer"),
+        ((FLAT_PROJECT, len(FLAT_PROJECT)), "not a set-slot answer"),
         ((b'{"succ', 100), "failed"),  # the body ends early: IncompleteRead
     ],
     indirect=["fake_platform"],

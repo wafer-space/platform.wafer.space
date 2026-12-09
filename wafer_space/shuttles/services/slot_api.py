@@ -1,9 +1,11 @@
 """Set the slot a project occupies on a shuttle: the slot API.
 
 scripts/set_slot.py drives this through POST /shuttles/<name>/set-slot.json
-(views.SetSlotView). "Set" means that afterwards the project holds exactly
-the named slot on that shuttle (or none, for an empty position): any other
-slot it held there is released.
+(views.SetSlotView). "Set" means that afterwards the project has exactly the
+named slot reserved on that shuttle (or none, for an empty position): any
+other slot it had reserved there is released, even if staff reserved
+several on purpose. Occupied slots (a placement already made) are never
+released: reserve() refuses them too.
 """
 
 from __future__ import annotations
@@ -97,8 +99,8 @@ def set_project_slot(
     shuttle: Shuttle, project_ref: str, position: str, *, replace: bool = False
 ) -> SetSlotResult:
     """Put the project ``project_ref`` names in the slot at ``position``
-    (e.g. "B3") of ``shuttle``, releasing any other slot it holds there; an
-    empty ``position`` releases them all. A slot held by another project is
+    (e.g. "B3") of ``shuttle``, releasing any other slot it has reserved
+    there; an empty ``position`` releases them all. A slot held by another project is
     taken only with ``replace``. Raises SlotApiError, changing nothing.
 
     Only an exactly empty ``position`` clears: a blank one such as " " (a
