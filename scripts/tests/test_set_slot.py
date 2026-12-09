@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import io
+import json
 import socketserver
 import sys
 import threading
@@ -326,3 +328,35 @@ def test_a_wrong_answer_is_an_error_not_a_traceback(
 
     assert status == 1
     assert error in capsys.readouterr().err
+
+
+# A valid set-slot answer for a project whose name cp1252 cannot encode.
+CJK_NAME_ANSWER = json.dumps(
+    {
+        "success": True,
+        "shuttle": "G880",
+        "project": {"uuid": "u", "project_id": "ABCD", "name": "\u82af\u7247 chip"},
+        "slot": "A1",
+        "released": [],
+        "replaced": "",
+        "warning": "",
+        "kept": [],
+    }
+).encode()
+
+
+@pytest.mark.parametrize(
+    "fake_platform", [(CJK_NAME_ANSWER, len(CJK_NAME_ANSWER))], indirect=True
+)
+def test_a_name_the_terminal_cannot_encode_still_reports_success(
+    fake_platform, monkeypatch
+):
+    monkeypatch.setenv("SLOT_API_TOKEN", SCRIPT_BEARER)
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", stdout)
+
+    status = main(["--url", fake_platform, "G880", "ABCD", "A1"])
+
+    stdout.flush()
+    assert status == 0
+    assert b"\\u82af" in stdout.buffer.getvalue()

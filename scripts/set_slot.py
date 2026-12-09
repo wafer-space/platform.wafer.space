@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import http.client
+import io
 import json
 import os
 import sys
@@ -262,6 +263,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point; returns the exit status."""
+    for stream in (sys.stdout, sys.stderr):
+        # A project name may hold characters the terminal's encoding lacks
+        # (e.g. cp1252): print them escaped rather than crash after the
+        # platform has made the change, which would read as exit 1, failed.
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
     args = parse_args(argv)
     try:
         change = SlotChange(args.shuttle, args.project, args.slot, args.replace)
