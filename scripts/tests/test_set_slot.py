@@ -103,6 +103,19 @@ class TestSetSlotScript:
 
 
 @pytest.mark.parametrize(
+    "url", ["https://a..b", "https://.example", f"https://{'a' * 64}.example"]
+)
+def test_a_host_name_idna_rejects_is_an_error_not_a_traceback(url, monkeypatch, capsys):
+    # IDNA encoding fails before any network I/O, so this stays offline.
+    monkeypatch.setenv("SLOT_API_TOKEN", SCRIPT_BEARER)
+
+    status = main(["--url", url, "G880", "ABCD", "A1"])
+
+    assert status == 1
+    assert "failed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
     "url", ["http://platform.wafer.space", "ftp://localhost", "platform.wafer.space"]
 )
 def test_refuses_to_send_the_token_in_clear(url):

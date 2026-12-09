@@ -209,6 +209,18 @@ class TestClearingALeftBehindSlot:
 
         assert (result.released, held_by(shuttle, project)) == (["A1"], [])
 
+    def test_a_code_shared_with_a_project_moved_away_is_ambiguous(self, shuttle):
+        moved = ProjectFactory(shuttle=shuttle, project_id="ABCD")
+        slot_at(shuttle, "A1").reserve(moved, None)
+        Project.objects.filter(pk=moved.pk).update(shuttle=ShuttleFactory(name="G875"))
+        ProjectFactory(shuttle=shuttle, project_id="ABCD")
+
+        with pytest.raises(SlotApiError) as excinfo:
+            set_project_slot(shuttle, "ABCD", "")
+
+        assert excinfo.value.status == HTTPStatus.CONFLICT
+        assert held_by(shuttle, moved) == ["A1"]
+
     def test_a_cancelled_project_is_still_not_placed(self, shuttle):
         project = ProjectFactory(shuttle=shuttle)
         slot_at(shuttle, "A1").reserve(project, None)

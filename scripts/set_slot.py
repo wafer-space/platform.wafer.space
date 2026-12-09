@@ -111,8 +111,10 @@ def set_slot(base_url: str, token: str, change: SlotChange) -> dict[str, Any]:
         response = connection.getresponse()
         data = response.read()
     # OSError: timeouts, refused connections, TLS errors; HTTPException: a
-    # broken answer (IncompleteRead, BadStatusLine), e.g. from a proxy.
-    except (OSError, http.client.HTTPException) as exc:
+    # broken answer (IncompleteRead, BadStatusLine), e.g. from a proxy;
+    # ValueError: input http.client or socket cannot encode, such as a host
+    # name IDNA rejects (https://a..b raises UnicodeError).
+    except (OSError, http.client.HTTPException, ValueError) as exc:
         msg = f"Request to {base_url} failed: {exc}"
         raise SetSlotError(msg) from exc
     finally:
