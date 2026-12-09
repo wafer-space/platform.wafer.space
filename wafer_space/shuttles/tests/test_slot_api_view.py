@@ -130,6 +130,9 @@ class TestSetSlotRequests:
             {"project": "ABCD"},  # a missing slot must not clear the slot
             {"project": "ABCD", "slot": None},
             {"project": "ABCD", "slot": " "},  # blank is not "" (clear)
+            {"project": "AB\x00CD", "slot": "A1"},  # NUL: PostgreSQL refuses it
+            b'{"project": ' + b"1" * 5000 + b"}",  # over the 4300-digit limit
+            b"[" * 100_000,  # nesting too deep: RecursionError
             {"project": "ABCD", "slot": "A1", "replace": "yes"},
         ],
     )

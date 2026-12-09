@@ -489,7 +489,9 @@ def parse_set_slot_body(body: bytes) -> tuple[str, str, bool]:
     "", so a forgotten field never frees a project's slot."""
     try:
         data = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+    # ValueError covers JSONDecodeError, UnicodeDecodeError and an integer
+    # over the 4300-digit limit; RecursionError, very deep nesting.
+    except (ValueError, RecursionError) as exc:
         msg = "Body is not JSON"
         raise SlotApiError(msg, HTTPStatus.BAD_REQUEST) from exc
     if not isinstance(data, dict):
@@ -498,7 +500,8 @@ def parse_set_slot_body(body: bytes) -> tuple[str, str, bool]:
     project = data.get("project")
     slot = data.get("slot")
     replace = data.get("replace", False)
-    if not isinstance(project, str) or not project.strip():
+    # PostgreSQL refuses NUL in text, so it must not reach the lookup.
+    if not isinstance(project, str) or not project.strip() or "\x00" in project:
         msg = '"project" must be a UUID or project code'
         raise SlotApiError(msg, HTTPStatus.BAD_REQUEST)
     if not isinstance(slot, str):
