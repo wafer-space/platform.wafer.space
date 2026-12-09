@@ -129,6 +129,16 @@ def test_needs_a_slot_or_clear():
 
 
 @pytest.mark.parametrize(
+    ("url", "host", "port"),
+    [("http://[::1]", "::1", 80), ("https://[2001:db8::1]", "2001:db8::1", 443)],
+)
+def test_an_ipv6_host_without_a_port_gets_the_default_port(url, host, port):
+    connection, _prefix = connect(url)
+
+    assert (connection.host, connection.port) == (host, port)
+
+
+@pytest.mark.parametrize(
     ("url", "error"),
     [
         ("https:///", "has no host name"),
@@ -209,6 +219,8 @@ def test_imports_only_the_standard_library():
     [
         ["G880", "ABCD", " "],  # a blank SLOT, e.g. an empty padded cell
         ["G880", "ABCD", "--clear", "--replace"],
+        ["G8\udcff", "ABCD", "A1"],  # an undecodable argv byte (surrogateescape)
+        ["G880", "AB\x1bCD", "A1"],  # a control character
     ],
 )
 def test_rejects_meaningless_arguments(argv):

@@ -500,8 +500,14 @@ def parse_set_slot_body(body: bytes) -> tuple[str, str, bool]:
     project = data.get("project")
     slot = data.get("slot")
     replace = data.get("replace", False)
-    # PostgreSQL refuses NUL in text, so it must not reach the lookup.
-    if not isinstance(project, str) or not project.strip() or "\x00" in project:
+    # A UUID or code is printable ASCII. Anything else (NUL, which PostgreSQL
+    # refuses in text; a lone surrogate, which psycopg cannot encode) must
+    # never reach the lookup, where it would be a 500.
+    if (
+        not isinstance(project, str)
+        or not project.strip()
+        or not (project.isascii() and project.isprintable())
+    ):
         msg = '"project" must be a UUID or project code'
         raise SlotApiError(msg, HTTPStatus.BAD_REQUEST)
     if not isinstance(slot, str):

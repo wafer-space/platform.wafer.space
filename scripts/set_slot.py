@@ -79,12 +79,16 @@ def connect(base_url: str) -> tuple[http.client.HTTPConnection, str]:
         # http.client sends the request line as ASCII and would raise.
         msg = f"{base_url} has a non-ASCII path: percent-encode it"
         raise SetSlotError(msg)
+    # The port is always passed: given none, http.client would read the last
+    # ":" group of an IPv6 host (urlsplit drops its brackets) as the port.
     if parts.scheme == "https" and parts.hostname:
         connection: http.client.HTTPConnection = http.client.HTTPSConnection(
-            parts.hostname, port, timeout=TIMEOUT_S
+            parts.hostname, port or http.client.HTTPS_PORT, timeout=TIMEOUT_S
         )
     elif parts.scheme == "http" and parts.hostname in LOCAL_HOSTS:
-        connection = http.client.HTTPConnection(parts.hostname, port, timeout=TIMEOUT_S)
+        connection = http.client.HTTPConnection(
+            parts.hostname, port or http.client.HTTP_PORT, timeout=TIMEOUT_S
+        )
     else:
         msg = f"{base_url} is not an https:// URL: refusing to send the token"
         raise SetSlotError(msg)
@@ -244,6 +248,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--url", default=DEFAULT_URL, help=f"Default: {DEFAULT_URL}")
     args = parser.parse_args(argv)
     args.slot = args.slot.strip()  # a blank (e.g. " ") SLOT is no SLOT
+    for value in (args.shuttle, args.project, args.slot):
+        # Names, codes, UUIDs and positions are all printable ASCII; this
+        # also stops undecodable argv bytes (surrogates) from crashing quote().
+        if not (value.isascii() and value.isprintable()):
+            parser.error(f"{printable(value)!r} is not a shuttle, project or slot")
     if bool(args.slot) == args.clear:
         parser.error("give a SLOT or --clear, not both or neither")
     if args.clear and args.replace:
