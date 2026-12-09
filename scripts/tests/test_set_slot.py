@@ -115,11 +115,14 @@ def test_needs_a_slot_or_clear():
         main(["G880", "ABCD"])
 
 
+URL_USERINFO = "not-a-real-credential"
+
+
 def test_a_url_with_credentials_is_refused_without_echoing_them():
     with pytest.raises(SetSlotError) as excinfo:
-        connect("https://user:hunter2@platform.wafer.space")
+        connect(f"https://user:{URL_USERINFO}@platform.wafer.space")
 
-    assert "hunter2" not in str(excinfo.value)
+    assert URL_USERINFO not in str(excinfo.value)
 
 
 def test_describe_a_kept_slot_is_not_no_slot():
