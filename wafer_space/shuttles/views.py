@@ -460,10 +460,12 @@ class RunSheetExportView(View):
 class SetSlotView(View):
     """POST ``{"project": <UUID or code>, "slot": "B3", "replace": false}``
     to put a project of this shuttle in that slot (``"slot": ""`` frees its
-    slots); see services.slot_api and scripts/set_slot.py. Needs the slot API
-    bearer token; without it, the endpoint disabled or the shuttle unknown,
-    a 404. CSRF-exempt: the token, not a cookie, authenticates the request,
-    so another site cannot make a browser send it."""
+    slots); see services.slot_api and scripts/set_slot.py. A POST needs the
+    slot API bearer token; without it, the endpoint disabled or the shuttle
+    unknown, a 404. Other methods are a 405 whatever the token, as for
+    RunSheetExportView, so the URL's existence is not secret, only its use.
+    CSRF-exempt: the token, not a cookie, authenticates the request, so
+    another site cannot make a browser send it."""
 
     def post(self, request: HttpRequest, name: str) -> JsonResponse:
         auth = request.headers.get("Authorization", "")

@@ -163,6 +163,17 @@ class TestSetSlotRequests:
             "kept": [],
         }
 
+    def test_replace_takes_a_slot_of_another_project(self, shuttle):
+        other = ProjectFactory(shuttle=shuttle, project_id="OTHR")
+        shuttle.slots.get(row=0, column=0).reserve(other, None)
+        ProjectFactory(shuttle=shuttle, project_id="ABCD")
+
+        response = post(
+            Client(), "G870", {"project": "ABCD", "slot": "A1", "replace": True}
+        )
+
+        assert response.json()["replaced"] == "OTHR"
+
     def test_a_taken_slot_is_a_conflict(self, shuttle):
         other = ProjectFactory(shuttle=shuttle)
         shuttle.slots.get(row=0, column=0).reserve(other, None)

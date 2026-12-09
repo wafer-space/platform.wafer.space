@@ -1,4 +1,4 @@
-"""Set the slot a project occupies on a shuttle: the slot API.
+"""Set the slot a project holds on a shuttle: the slot API.
 
 scripts/set_slot.py drives this through POST /shuttles/<name>/set-slot.json
 (views.SetSlotView). "Set" means that afterwards the project has exactly the

@@ -15,6 +15,7 @@ from scripts.set_slot import connect
 from scripts.set_slot import describe
 from scripts.set_slot import main
 from wafer_space.projects.tests.factories import ProjectFactory
+from wafer_space.shuttles.models import Shuttle
 from wafer_space.shuttles.models import ShuttleSlot
 from wafer_space.shuttles.tests.factories import ShuttleFactory
 
@@ -50,6 +51,15 @@ class TestSetSlotScript:
 
         assert (status, holder(1)) == (0, "ABCD")
         assert "G880: ABCD" in capsys.readouterr().out
+
+    def test_replace_takes_a_slot_of_another_project(self, platform, capsys):
+        ProjectFactory(shuttle=Shuttle.objects.get(name="G880"), project_id="OTHR")
+        main(["--url", platform, "G880", "OTHR", "A1"])
+
+        status = main(["--url", platform, "G880", "ABCD", "A1", "--replace"])
+
+        assert (status, holder(0)) == (0, "ABCD")
+        assert "replaced project: OTHR" in capsys.readouterr().out
 
     def test_clear_frees_the_slot(self, platform):
         main(["--url", platform, "G880", "ABCD", "A1"])
@@ -103,6 +113,27 @@ def test_refuses_to_send_the_token_in_clear(url):
 def test_needs_a_slot_or_clear():
     with pytest.raises(SystemExit):
         main(["G880", "ABCD"])
+
+
+def test_a_url_with_credentials_is_refused_without_echoing_them():
+    with pytest.raises(SetSlotError) as excinfo:
+        connect("https://user:hunter2@platform.wafer.space")
+
+    assert "hunter2" not in str(excinfo.value)
+
+
+def test_describe_a_kept_slot_is_not_no_slot():
+    result = {
+        "shuttle": "G880",
+        "project": {"uuid": "u", "project_id": "ABCD", "name": "Chip"},
+        "slot": "",
+        "released": [],
+        "replaced": "",
+        "warning": "",
+        "kept": ["A1"],
+    }
+
+    assert "is now in no reserved slot" in describe(result)
 
 
 def test_describe_shows_kept_occupied_slots():

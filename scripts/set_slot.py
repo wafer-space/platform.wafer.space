@@ -63,6 +63,10 @@ def connect(base_url: str) -> tuple[http.client.HTTPConnection, str]:
     if parts.query or parts.fragment:
         msg = f"{base_url} has a query or fragment: give the site's base URL"
         raise SetSlotError(msg)
+    if parts.username or parts.password:
+        # Never echo the URL: it holds credentials this script would drop.
+        msg = "--url has a user name or password: give the site's base URL"
+        raise SetSlotError(msg)
     try:
         port = parts.port
     except ValueError as exc:  # e.g. https://host:abc
@@ -178,7 +182,12 @@ def describe(result: dict[str, Any]) -> str:
     """One line per fact the platform reported."""
     project = result["project"]
     label = project["project_id"] or project["uuid"]
-    where = f"slot {result['slot']}" if result["slot"] else "no slot"
+    if result["slot"]:
+        where = f"slot {result['slot']}"
+    elif result.get("kept"):
+        where = "no reserved slot"  # it is still placed in the kept slots
+    else:
+        where = "no slot"
     lines = [f"{result['shuttle']}: {label} ({project['name']}) is now in {where}"]
     if result["released"]:
         lines.append(f"released: {', '.join(result['released'])}")
