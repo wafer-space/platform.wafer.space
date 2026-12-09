@@ -288,6 +288,10 @@ FLAT_PROJECT = (
     b'{"success": true, "shuttle": "G880", "project": "ABCD", "slot": "A1", '
     b'"released": [], "replaced": "", "warning": ""}'
 )
+# Bodies json.loads refuses with other than JSONDecodeError: an integer over
+# the 4300-digit limit (ValueError) and nesting too deep (RecursionError).
+HUGE_NUMBER = b'{"a": ' + b"1" * 5000 + b"}"
+DEEP_NESTING = b"[" * 100_000 + b"]" * 100_000
 
 
 @pytest.mark.parametrize(
@@ -296,6 +300,8 @@ FLAT_PROJECT = (
         ((b'{"success": true}', 17), "not a set-slot answer"),
         ((FLAT_PROJECT, len(FLAT_PROJECT)), "not a set-slot answer"),
         ((b'{"succ', 100), "failed"),  # the body ends early: IncompleteRead
+        ((HUGE_NUMBER, len(HUGE_NUMBER)), "not JSON"),
+        ((DEEP_NESTING, len(DEEP_NESTING)), "not JSON"),
     ],
     indirect=["fake_platform"],
 )

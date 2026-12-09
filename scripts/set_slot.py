@@ -121,7 +121,9 @@ def set_slot(base_url: str, token: str, change: SlotChange) -> dict[str, Any]:
         connection.close()
     try:
         answer = json.loads(data)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    # ValueError covers JSONDecodeError, UnicodeDecodeError and an integer
+    # over the 4300-digit limit; RecursionError, very deep nesting.
+    except (ValueError, RecursionError):
         answer = None
     if response.status != HTTPStatus.OK or not isinstance(answer, dict):
         raise SetSlotError(error_message(response.status, answer))
