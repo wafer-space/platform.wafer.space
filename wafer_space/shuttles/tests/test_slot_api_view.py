@@ -91,6 +91,12 @@ class TestSetSlotAccess:
         assert response.status_code == HTTPStatus.NOT_FOUND
         assert not shuttle.slots.filter(project=project).exists()
 
+    def test_a_nul_in_the_shuttle_name_is_not_found(self):
+        # Django decodes %00 into the name; PostgreSQL would refuse it (500).
+        response = post(Client(), "G8\x0070", {"project": "ABCD", "slot": "A1"})
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+
     def test_unknown_shuttle_is_not_found(self):
         response = post(Client(), "G899", {"project": "ABCD", "slot": "A1"})
 
@@ -132,6 +138,7 @@ class TestSetSlotRequests:
             {"project": "ABCD", "slot": " "},  # blank is not "" (clear)
             {"project": "AB\x00CD", "slot": "A1"},  # NUL: PostgreSQL refuses it
             b'{"project": "\\ud800AB", "slot": "A1"}',  # a lone surrogate
+            {"project": "ABCD", "slot": "\u017f1"},  # U+017F upper()s to "S1"
             b'{"project": ' + b"1" * 5000 + b"}",  # over the 4300-digit limit
             b"[" * 100_000,  # nesting too deep: RecursionError
             {"project": "ABCD", "slot": "A1", "replace": "yes"},

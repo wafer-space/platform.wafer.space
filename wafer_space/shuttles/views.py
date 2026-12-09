@@ -426,6 +426,22 @@ class RemoveAssignmentView(StaffRequiredMixin, View):
             )
 
 
+def plain_text(value: str) -> bool:
+    """Whether ``value`` is printable ASCII, as every shuttle name, project
+    code, UUID and slot position is. Anything else (NUL, which PostgreSQL
+    refuses in text; a lone surrogate, which psycopg cannot encode; a letter
+    such as long s, U+017F, that str.upper() maps onto ASCII "S") must never
+    reach a lookup."""
+    return value.isascii() and value.isprintable()
+
+
+def token_page_shuttle(name: str) -> Shuttle:
+    """The shuttle a token-authenticated page names, else Http404."""
+    if not plain_text(name):
+        raise Http404
+    return get_object_or_404(Shuttle, name=name)
+
+
 def bearer_token_ok(header: str, expected: str | None) -> bool:
     """Whether the Authorization ``header`` holds the token whose SHA-256 is
     ``expected`` (hex): the Bearer scheme (any case, RFC 9110) and a token
@@ -450,7 +466,7 @@ class RunSheetExportView(View):
         auth = request.headers.get("Authorization", "")
         if not bearer_token_ok(auth, settings.RUN_SHEET_TOKEN_SHA256):
             raise Http404
-        shuttle = get_object_or_404(Shuttle, name=name)
+        shuttle = token_page_shuttle(name)
         response = JsonResponse(run_sheet_data(shuttle))
         response["Cache-Control"] = "no-store"
         return response
@@ -472,7 +488,7 @@ class SetSlotView(View):
         auth = request.headers.get("Authorization", "")
         if not bearer_token_ok(auth, settings.SLOT_API_TOKEN_SHA256):
             raise Http404
-        shuttle = get_object_or_404(Shuttle, name=name)
+        shuttle = token_page_shuttle(name)
         try:
             project, slot, replace = parse_set_slot_body(request.body)
             result = set_project_slot(shuttle, project, slot, replace=replace)
@@ -500,17 +516,10 @@ def parse_set_slot_body(body: bytes) -> tuple[str, str, bool]:
     project = data.get("project")
     slot = data.get("slot")
     replace = data.get("replace", False)
-    # A UUID or code is printable ASCII. Anything else (NUL, which PostgreSQL
-    # refuses in text; a lone surrogate, which psycopg cannot encode) must
-    # never reach the lookup, where it would be a 500.
-    if (
-        not isinstance(project, str)
-        or not project.strip()
-        or not (project.isascii() and project.isprintable())
-    ):
+    if not isinstance(project, str) or not project.strip() or not plain_text(project):
         msg = '"project" must be a UUID or project code'
         raise SlotApiError(msg, HTTPStatus.BAD_REQUEST)
-    if not isinstance(slot, str):
+    if not isinstance(slot, str) or not plain_text(slot):
         msg = '"slot" must be a position such as "B3", or "" for none'
         raise SlotApiError(msg, HTTPStatus.BAD_REQUEST)
     if not isinstance(replace, bool):

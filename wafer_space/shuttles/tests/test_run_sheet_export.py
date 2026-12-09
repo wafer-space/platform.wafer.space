@@ -86,6 +86,12 @@ class TestRunSheetAccess:
 
         assert response.status_code == HTTPStatus.NOT_FOUND
 
+    def test_a_nul_in_the_shuttle_name_is_not_found(self, client):
+        # Django decodes %00 into the name; PostgreSQL would refuse it (500).
+        response = get(client, "G8\x0099")
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("setting", [None, ""])
