@@ -218,3 +218,43 @@ class TestClearingALeftBehindSlot:
             set_project_slot(shuttle, str(project.pk), "B1")
 
         assert excinfo.value.status == HTTPStatus.NOT_FOUND
+
+
+def occupy(slot: ShuttleSlot, project: Project) -> None:
+    """Make ``slot`` occupied by ``project``: placed, past reservation."""
+    ShuttleSlot.objects.filter(pk=slot.pk).update(
+        project=project, status=ShuttleSlot.Status.OCCUPIED
+    )
+
+
+@pytest.mark.django_db
+class TestAnOccupiedSlot:
+    """A slot the project occupies is a placement: never released, and only
+    staff move the project away from it."""
+
+    def test_setting_the_occupied_slot_again_is_a_no_op(self, shuttle):
+        project = ProjectFactory(shuttle=shuttle)
+        occupy(slot_at(shuttle, "A1"), project)
+
+        result = set_project_slot(shuttle, str(project.pk), "A1")
+
+        assert (result.slot, result.kept) == ("A1", ["A1"])
+
+    def test_moving_an_occupying_project_is_refused(self, shuttle):
+        project = ProjectFactory(shuttle=shuttle)
+        occupy(slot_at(shuttle, "A1"), project)
+
+        with pytest.raises(SlotApiError) as excinfo:
+            set_project_slot(shuttle, str(project.pk), "B1")
+
+        assert excinfo.value.status == HTTPStatus.CONFLICT
+        assert held_by(shuttle, project) == []
+
+    def test_clearing_keeps_the_occupied_slot_and_says_so(self, shuttle):
+        project = ProjectFactory(shuttle=shuttle)
+        occupy(slot_at(shuttle, "A1"), project)
+        slot_at(shuttle, "B1").reserve(project, None)
+
+        result = set_project_slot(shuttle, str(project.pk), "")
+
+        assert (result.released, result.kept) == (["B1"], ["A1"])

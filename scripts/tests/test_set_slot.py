@@ -12,12 +12,16 @@ import pytest
 
 from scripts.set_slot import SetSlotError
 from scripts.set_slot import connect
+from scripts.set_slot import describe
 from scripts.set_slot import main
 from wafer_space.projects.tests.factories import ProjectFactory
 from wafer_space.shuttles.models import ShuttleSlot
 from wafer_space.shuttles.tests.factories import ShuttleFactory
 
 SCRIPT_BEARER = "test-set-slot-script-bearer"
+# Port 9 (discard) on this machine: a test that must fail before connecting
+# can never reach the real platform, even if the order in main() changes.
+OFFLINE = "http://127.0.0.1:9"
 
 
 @pytest.fixture
@@ -101,6 +105,20 @@ def test_needs_a_slot_or_clear():
         main(["G880", "ABCD"])
 
 
+def test_describe_shows_kept_occupied_slots():
+    result = {
+        "shuttle": "G880",
+        "project": {"uuid": "u", "project_id": "ABCD", "name": "Chip"},
+        "slot": "",
+        "released": ["B1"],
+        "replaced": "",
+        "warning": "",
+        "kept": ["A1"],
+    }
+
+    assert "kept (occupied, only staff move it): A1" in describe(result)
+
+
 def test_imports_only_the_standard_library():
     source = (Path(__file__).parent.parent / "set_slot.py").read_text()
     imported = {
@@ -138,7 +156,9 @@ def test_a_binary_token_file_is_an_error(tmp_path, capsys):
     token_file = tmp_path / "token"
     token_file.write_bytes(b"\xff\xfe")
 
-    status = main(["--token-file", str(token_file), "G880", "ABCD", "A1"])
+    status = main(
+        ["--url", OFFLINE, "--token-file", str(token_file), "G880", "ABCD", "A1"]
+    )
 
     assert status == 1
     assert "not a text file" in capsys.readouterr().err
@@ -147,7 +167,7 @@ def test_a_binary_token_file_is_an_error(tmp_path, capsys):
 def test_a_non_ascii_token_is_an_error_that_hides_it(monkeypatch, capsys):
     monkeypatch.setenv("SLOT_API_TOKEN", "tökén")
 
-    status = main(["G880", "ABCD", "A1"])
+    status = main(["--url", OFFLINE, "G880", "ABCD", "A1"])
 
     assert status == 1
     assert "tökén" not in capsys.readouterr().err

@@ -160,6 +160,7 @@ class TestSetSlotRequests:
             "released": [],
             "replaced": "",
             "warning": "Size mismatch: Project is 0p5x1 but slot is 1x1",
+            "kept": [],
         }
 
     def test_a_taken_slot_is_a_conflict(self, shuttle):

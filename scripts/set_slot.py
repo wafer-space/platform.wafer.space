@@ -123,6 +123,7 @@ def is_set_slot_answer(answer: dict[str, Any]) -> bool:
     reads, of the right type (not, say, a proxy's or another version's)."""
     project = answer.get("project")
     released = answer.get("released")
+    kept = answer.get("kept", [])
     return (
         answer.get("success") is True
         and all(isinstance(answer.get(key), str) for key in ANSWER_TEXT)
@@ -130,6 +131,8 @@ def is_set_slot_answer(answer: dict[str, Any]) -> bool:
         and all(isinstance(project.get(key), str) for key in PROJECT_TEXT)
         and isinstance(released, list)
         and all(isinstance(position, str) for position in released)
+        and isinstance(kept, list)
+        and all(isinstance(position, str) for position in kept)
     )
 
 
@@ -179,6 +182,9 @@ def describe(result: dict[str, Any]) -> str:
     lines = [f"{result['shuttle']}: {label} ({project['name']}) is now in {where}"]
     if result["released"]:
         lines.append(f"released: {', '.join(result['released'])}")
+    if result.get("kept"):
+        kept = ", ".join(result["kept"])
+        lines.append(f"kept (occupied, only staff move it): {kept}")
     if result["replaced"]:
         lines.append(f"replaced project: {result['replaced']}")
     if result["warning"]:

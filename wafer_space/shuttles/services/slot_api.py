@@ -44,6 +44,7 @@ class SetSlotResult:
     released: list[str]  # other slots of the project's that were freed
     replaced: str  # the project displaced from ``slot``, "" for none
     warning: str  # reserve()'s warnings (size mismatch, deadline), or ""
+    kept: list[str]  # slots the project occupies (placed), never released
 
     def as_dict(self) -> dict[str, Any]:
         """The JSON the endpoint answers with."""
@@ -59,6 +60,7 @@ class SetSlotResult:
             "released": self.released,
             "replaced": self.replaced,
             "warning": self.warning,
+            "kept": self.kept,
         }
 
 
@@ -100,8 +102,14 @@ def set_project_slot(
 ) -> SetSlotResult:
     """Put the project ``project_ref`` names in the slot at ``position``
     (e.g. "B3") of ``shuttle``, releasing any other slot it has reserved
-    there; an empty ``position`` releases them all. A slot held by another project is
-    taken only with ``replace``. Raises SlotApiError, changing nothing.
+    there; an empty ``position`` releases them all. A slot held by another
+    project is taken only with ``replace``. Raises SlotApiError, changing
+    nothing.
+
+    A slot the project *occupies* (a placement already made) is never
+    released and is reported as ``kept``. Setting the project to that slot
+    is a no-op; setting it to another is refused: only staff move a placed
+    project.
 
     Only an exactly empty ``position`` clears: a blank one such as " " (a
     padded empty spreadsheet cell) is refused, not taken as "none"."""
@@ -113,27 +121,28 @@ def set_project_slot(
         # Lock the shuttle's slots so concurrent calls cannot interleave.
         slots = list(ShuttleSlot.objects.select_for_update().filter(shuttle=shuttle))
         project = find_project(shuttle, project_ref, clearing=not position)
+        occupied = [
+            slot
+            for slot in slots
+            if slot.project_id == project.pk
+            and slot.status == ShuttleSlot.Status.OCCUPIED
+        ]
         target = None
-        replaced = ""
-        warning = ""
+        replaced = warning = ""
         if position:
             target = next((s for s in slots if s.grid_position == position), None)
             if target is None:
                 msg = f"{shuttle.name} has no slot {position}"
                 raise SlotApiError(msg, HTTPStatus.NOT_FOUND)
-            holder = target.project if target.project_id != project.pk else None
-            if holder is not None and target.status == ShuttleSlot.Status.RESERVED:
-                if not replace:
-                    msg = (
-                        f"Slot {position} is held by project "
-                        f"{project_label(holder)}; pass replace to take it"
-                    )
-                    raise SlotApiError(msg, HTTPStatus.CONFLICT)
-                replaced = project_label(holder)
-            try:
-                warning = target.reserve(project, None) or ""
-            except ValueError as exc:
-                raise SlotApiError(str(exc), HTTPStatus.CONFLICT) from exc
+            if occupied and target not in occupied:
+                msg = (
+                    f"Project {project_label(project)} occupies "
+                    f"{', '.join(s.grid_position for s in occupied)} (already "
+                    "placed): only staff can move it"
+                )
+                raise SlotApiError(msg, HTTPStatus.CONFLICT)
+            if target not in occupied:
+                replaced, warning = reserve_target(project, target, replace=replace)
         released = []
         for slot in slots:
             held = (
@@ -158,4 +167,28 @@ def set_project_slot(
         released=released,
         replaced=replaced,
         warning=warning,
+        kept=[slot.grid_position for slot in occupied],
     )
+
+
+def reserve_target(
+    project: Project, target: ShuttleSlot, *, replace: bool
+) -> tuple[str, str]:
+    """Reserve ``target`` for ``project``, taking it from another project
+    only with ``replace``. Returns the displaced project ("" for none) and
+    reserve()'s warnings. Raises SlotApiError."""
+    replaced = ""
+    holder = target.project if target.project_id != project.pk else None
+    if holder is not None and target.status == ShuttleSlot.Status.RESERVED:
+        if not replace:
+            msg = (
+                f"Slot {target.grid_position} is held by project "
+                f"{project_label(holder)}; pass replace to take it"
+            )
+            raise SlotApiError(msg, HTTPStatus.CONFLICT)
+        replaced = project_label(holder)
+    try:
+        warning = target.reserve(project, None) or ""
+    except ValueError as exc:
+        raise SlotApiError(str(exc), HTTPStatus.CONFLICT) from exc
+    return replaced, warning
