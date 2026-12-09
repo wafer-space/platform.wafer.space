@@ -59,7 +59,12 @@ class SlotChange:
 def connect(base_url: str) -> tuple[http.client.HTTPConnection, str]:
     """A connection to ``base_url`` and its path prefix. HTTPS only, except
     to this machine, so the token never crosses the network in clear."""
-    parts = urllib.parse.urlsplit(base_url)
+    try:
+        parts = urllib.parse.urlsplit(base_url)
+        port = parts.port
+    except ValueError as exc:  # e.g. https://[::1 or https://host:abc
+        msg = f"{base_url} is not a valid URL: {exc}"
+        raise SetSlotError(msg) from exc
     if parts.query or parts.fragment:
         msg = f"{base_url} has a query or fragment: give the site's base URL"
         raise SetSlotError(msg)
@@ -74,11 +79,6 @@ def connect(base_url: str) -> tuple[http.client.HTTPConnection, str]:
         # http.client sends the request line as ASCII and would raise.
         msg = f"{base_url} has a non-ASCII path: percent-encode it"
         raise SetSlotError(msg)
-    try:
-        port = parts.port
-    except ValueError as exc:  # e.g. https://host:abc
-        msg = f"{base_url} is not a valid URL: {exc}"
-        raise SetSlotError(msg) from exc
     if parts.scheme == "https" and parts.hostname:
         connection: http.client.HTTPConnection = http.client.HTTPSConnection(
             parts.hostname, port, timeout=TIMEOUT_S
@@ -205,7 +205,13 @@ def describe(result: dict[str, Any]) -> str:
         lines.append(f"replaced project: {result['replaced']}")
     if result["warning"]:
         lines.append(f"warning: {result['warning']}")
-    return "\n".join(lines) + "\n"
+    return "\n".join(printable(line) for line in lines) + "\n"
+
+
+def printable(text: str) -> str:
+    """``text`` with control characters (terminal escape sequences, say, in
+    a customer-chosen project name) replaced by "?" before it is printed."""
+    return "".join(char if char.isprintable() else "?" for char in text)
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -248,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
         change = SlotChange(args.shuttle, args.project, args.slot, args.replace)
         result = set_slot(args.url, read_token(args.token_file), change)
     except (SetSlotError, OSError) as exc:
-        sys.stderr.write(f"set_slot: {exc}\n")
+        sys.stderr.write(f"set_slot: {printable(str(exc))}\n")
         return 1
     sys.stdout.write(describe(result))
     return 0

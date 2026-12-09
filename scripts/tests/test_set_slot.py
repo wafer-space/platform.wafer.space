@@ -119,6 +119,8 @@ def test_needs_a_slot_or_clear():
     ("url", "error"),
     [
         ("https:///", "has no host name"),
+        ("https://[::1", "not a valid URL"),
+        ("https://[abc]/", "not a valid URL"),
         ("https://platform.wafer.space/ü", "non-ASCII path"),
     ],
 )
@@ -149,6 +151,19 @@ def test_describe_a_kept_slot_is_not_no_slot():
     }
 
     assert "is now in no reserved slot" in describe(result)
+
+
+def test_describe_replaces_control_characters():
+    result = {
+        "shuttle": "G880",
+        "project": {"uuid": "u", "project_id": "ABCD", "name": "\x1b[2KChip"},
+        "slot": "A1",
+        "released": [],
+        "replaced": "",
+        "warning": "",
+    }
+
+    assert "\x1b" not in describe(result)
 
 
 def test_describe_shows_kept_occupied_slots():

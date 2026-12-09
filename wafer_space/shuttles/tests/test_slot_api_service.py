@@ -240,6 +240,15 @@ class TestAnOccupiedSlot:
 
         assert (result.slot, result.kept) == ("A1", ["A1"])
 
+    def test_its_occupied_slot_again_still_releases_reserved_ones(self, shuttle):
+        project = ProjectFactory(shuttle=shuttle)
+        occupy(slot_at(shuttle, "A1"), project)
+        slot_at(shuttle, "B1").reserve(project, None)
+
+        result = set_project_slot(shuttle, str(project.pk), "A1")
+
+        assert (result.released, held_by(shuttle, project)) == (["B1"], [])
+
     def test_moving_an_occupying_project_is_refused(self, shuttle):
         project = ProjectFactory(shuttle=shuttle)
         occupy(slot_at(shuttle, "A1"), project)

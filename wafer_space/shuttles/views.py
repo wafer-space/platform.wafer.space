@@ -462,8 +462,9 @@ class SetSlotView(View):
     to put a project of this shuttle in that slot (``"slot": ""`` frees its
     slots); see services.slot_api and scripts/set_slot.py. A POST needs the
     slot API bearer token; without it, the endpoint disabled or the shuttle
-    unknown, a 404. Other methods are a 405 whatever the token, as for
-    RunSheetExportView, so the URL's existence is not secret, only its use.
+    unknown, a 404. Other methods are refused whatever the token (405;
+    OPTIONS lists POST), as for RunSheetExportView: the URL's existence is
+    not secret, only its use.
     CSRF-exempt: the token, not a cookie, authenticates the request, so
     another site cannot make a browser send it."""
 

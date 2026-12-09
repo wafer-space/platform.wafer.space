@@ -108,8 +108,8 @@ def set_project_slot(
 
     A slot the project *occupies* (a placement already made) is never
     released and is reported as ``kept``. Setting the project to that slot
-    is a no-op; setting it to another is refused: only staff move a placed
-    project.
+    leaves it as it is (other slots it had reserved are still released);
+    setting it to another is refused: only staff move a placed project.
 
     Only an exactly empty ``position`` clears: a blank one such as " " (a
     padded empty spreadsheet cell) is refused, not taken as "none"."""
