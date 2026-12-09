@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.set_slot import EXIT_UNKNOWN_OUTCOME
 from scripts.set_slot import SetSlotError
 from scripts.set_slot import connect
 from scripts.set_slot import describe
@@ -313,7 +314,6 @@ DEEP_NESTING = b"[" * 100_000 + b"]" * 100_000
     [
         ((b'{"success": true}', 17), "not a set-slot answer"),
         ((FLAT_PROJECT, len(FLAT_PROJECT)), "not a set-slot answer"),
-        ((b'{"succ', 100), "failed"),  # the body ends early: IncompleteRead
         ((HUGE_NUMBER, len(HUGE_NUMBER)), "not JSON"),
         ((DEEP_NESTING, len(DEEP_NESTING)), "not JSON"),
     ],
@@ -360,3 +360,30 @@ def test_a_name_the_terminal_cannot_encode_still_reports_success(
     stdout.flush()
     assert status == 0
     assert b"\\u82af" in stdout.buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    "fake_platform",
+    [(b'{"succ', 100)],  # the body ends early: IncompleteRead
+    indirect=True,
+)
+def test_no_full_answer_is_an_unknown_outcome_not_a_failure(
+    fake_platform, monkeypatch, capsys
+):
+    # The request reached the platform, which may have made the change.
+    monkeypatch.setenv("SLOT_API_TOKEN", SCRIPT_BEARER)
+
+    status = main(["--url", fake_platform, "G880", "ABCD", "A1"])
+
+    assert status == EXIT_UNKNOWN_OUTCOME
+    assert "may or may not have been made" in capsys.readouterr().err
+
+
+def test_an_unsent_request_is_a_failure(monkeypatch, capsys):
+    # Nothing listens on OFFLINE: the request never left, nothing changed.
+    monkeypatch.setenv("SLOT_API_TOKEN", SCRIPT_BEARER)
+
+    status = main(["--url", OFFLINE, "G880", "ABCD", "A1"])
+
+    assert status == 1
+    assert "failed" in capsys.readouterr().err

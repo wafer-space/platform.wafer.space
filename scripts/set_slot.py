@@ -17,7 +17,9 @@ where other users could read it in the process list.
 The platform answers 404 to a wrong token, so a 404 without a JSON error
 means a wrong token, the endpoint switched off, or an unknown shuttle.
 
-Exit status: 0 set, 1 refused or failed, 2 bad usage.
+Exit status: 0 set, 1 refused or failed (nothing changed), 2 bad usage,
+3 no answer after the request was sent: the change may or may not have been
+made, so run the same command again to see (setting a slot is idempotent).
 """
 
 from __future__ import annotations
@@ -37,6 +39,8 @@ from typing import Any
 DEFAULT_URL = "https://platform.wafer.space"
 BEARER_ENV = "SLOT_API_TOKEN"
 TIMEOUT_S = 30
+# The exit status when the request was sent but no full answer came back.
+EXIT_UNKNOWN_OUTCOME = 3
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 # The string fields describe() reads from a successful answer and its project.
 ANSWER_TEXT = ("shuttle", "slot", "replaced", "warning")
@@ -45,6 +49,11 @@ PROJECT_TEXT = ("uuid", "project_id", "name")
 
 class SetSlotError(Exception):
     """The platform refused the request, or it could not be made."""
+
+
+class UnknownOutcomeError(SetSlotError):
+    """The request was sent but no full answer came back: the platform may
+    have made the change."""
 
 
 @dataclass(frozen=True)
@@ -109,19 +118,29 @@ def set_slot(base_url: str, token: str, change: SlotChange) -> dict[str, Any]:
         "Content-Type": "application/json",
         "Accept": "application/json",
     }
-    try:
-        connection.request(
-            "POST", f"{prefix}/shuttles/{name}/set-slot.json", body, headers
-        )
-        response = connection.getresponse()
-        data = response.read()
     # OSError: timeouts, refused connections, TLS errors; HTTPException: a
     # broken answer (IncompleteRead, BadStatusLine), e.g. from a proxy;
     # ValueError: input http.client or socket cannot encode, such as a host
     # name IDNA rejects (https://a..b raises UnicodeError).
-    except (OSError, http.client.HTTPException, ValueError) as exc:
-        msg = f"Request to {base_url} failed: {exc}"
-        raise SetSlotError(msg) from exc
+    errors = (OSError, http.client.HTTPException, ValueError)
+    try:
+        try:
+            connection.request(
+                "POST", f"{prefix}/shuttles/{name}/set-slot.json", body, headers
+            )
+        except errors as exc:
+            msg = f"Request to {base_url} failed: {exc}"
+            raise SetSlotError(msg) from exc
+        try:
+            response = connection.getresponse()
+            data = response.read()
+        except errors as exc:
+            # Sent, so the platform may have committed it: never say "failed".
+            msg = (
+                f"No answer from {base_url} ({exc}): the change may or may not "
+                "have been made; run the same command again to see"
+            )
+            raise UnknownOutcomeError(msg) from exc
     finally:
         connection.close()
     try:
@@ -275,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         result = set_slot(args.url, read_token(args.token_file), change)
     except (SetSlotError, OSError) as exc:
         sys.stderr.write(f"set_slot: {printable(str(exc))}\n")
-        return 1
+        return EXIT_UNKNOWN_OUTCOME if isinstance(exc, UnknownOutcomeError) else 1
     sys.stdout.write(describe(result))
     return 0
 
