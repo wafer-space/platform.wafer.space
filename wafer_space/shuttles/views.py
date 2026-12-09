@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import cast
@@ -20,7 +21,9 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
 from django.shortcuts import render
+from django.utils.decorators import method_decorator
 from django.views import View
+from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import DetailView
 from django.views.generic import ListView
 
@@ -34,6 +37,8 @@ from wafer_space.shuttles.services.bulk_rerun import passed_on_outdated_precheck
 from wafer_space.shuttles.services.bulk_rerun import plan_bulk_rerun
 from wafer_space.shuttles.services.bulk_rerun import queue_bulk_rerun
 from wafer_space.shuttles.services.run_sheet_export import run_sheet_data
+from wafer_space.shuttles.services.slot_api import SlotApiError
+from wafer_space.shuttles.services.slot_api import set_project_slot
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
@@ -421,12 +426,11 @@ class RemoveAssignmentView(StaffRequiredMixin, View):
             )
 
 
-def run_sheet_token_ok(header: str) -> bool:
-    """Whether the Authorization ``header`` holds the run-sheet token: the
-    Bearer scheme (any case, RFC 9110) and a token whose SHA-256 equals
-    settings.RUN_SHEET_TOKEN_SHA256 (compared in constant time). Always
-    False while the setting is None."""
-    expected = settings.RUN_SHEET_TOKEN_SHA256
+def bearer_token_ok(header: str, expected: str | None) -> bool:
+    """Whether the Authorization ``header`` holds the token whose SHA-256 is
+    ``expected`` (hex): the Bearer scheme (any case, RFC 9110) and a token
+    whose digest matches (compared in constant time). Always False while
+    ``expected`` is None, so an unset setting disables its endpoint."""
     scheme, _, token = header.partition(" ")
     if not expected or scheme.lower() != "bearer":
         return False
@@ -443,9 +447,68 @@ class RunSheetExportView(View):
     anything else, the page disabled or the shuttle unknown, is a 404."""
 
     def get(self, request: HttpRequest, name: str) -> JsonResponse:
-        if not run_sheet_token_ok(request.headers.get("Authorization", "")):
+        auth = request.headers.get("Authorization", "")
+        if not bearer_token_ok(auth, settings.RUN_SHEET_TOKEN_SHA256):
             raise Http404
         shuttle = get_object_or_404(Shuttle, name=name)
         response = JsonResponse(run_sheet_data(shuttle))
         response["Cache-Control"] = "no-store"
         return response
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class SetSlotView(View):
+    """POST ``{"project": <UUID or code>, "slot": "B3", "replace": false}``
+    to put a project of this shuttle in that slot (``"slot": ""`` frees its
+    slots); see services.slot_api and scripts/set_slot.py. Needs the slot API
+    bearer token; without it, the endpoint disabled or the shuttle unknown,
+    a 404. CSRF-exempt: the token, not a cookie, authenticates the request,
+    so another site cannot make a browser send it."""
+
+    def post(self, request: HttpRequest, name: str) -> JsonResponse:
+        auth = request.headers.get("Authorization", "")
+        if not bearer_token_ok(auth, settings.SLOT_API_TOKEN_SHA256):
+            raise Http404
+        shuttle = get_object_or_404(Shuttle, name=name)
+        try:
+            project, slot, replace = parse_set_slot_body(request.body)
+            result = set_project_slot(shuttle, project, slot, replace=replace)
+        except SlotApiError as exc:
+            return slot_api_error(str(exc), exc.status)
+        response = JsonResponse(result.as_dict())
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+def parse_set_slot_body(body: bytes) -> tuple[str, str, bool]:
+    """The project, slot and replace flag of a set-slot request's JSON body.
+    Raises SlotApiError (400) for a bad body. "slot" must be given, even as
+    "", so a forgotten field never frees a project's slot."""
+    try:
+        data = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        msg = "Body is not JSON"
+        raise SlotApiError(msg, HTTPStatus.BAD_REQUEST) from exc
+    if not isinstance(data, dict):
+        msg = "Body is not a JSON object"
+        raise SlotApiError(msg, HTTPStatus.BAD_REQUEST)
+    project = data.get("project")
+    slot = data.get("slot")
+    replace = data.get("replace", False)
+    if not isinstance(project, str) or not project.strip():
+        msg = '"project" must be a UUID or project code'
+        raise SlotApiError(msg, HTTPStatus.BAD_REQUEST)
+    if not isinstance(slot, str):
+        msg = '"slot" must be a position such as "B3", or "" for none'
+        raise SlotApiError(msg, HTTPStatus.BAD_REQUEST)
+    if not isinstance(replace, bool):
+        msg = '"replace" must be true or false'
+        raise SlotApiError(msg, HTTPStatus.BAD_REQUEST)
+    return project, slot, replace
+
+
+def slot_api_error(message: str, status: HTTPStatus) -> JsonResponse:
+    """The slot API's answer to a refused request."""
+    response = JsonResponse({"success": False, "error": message}, status=status)
+    response["Cache-Control"] = "no-store"
+    return response
