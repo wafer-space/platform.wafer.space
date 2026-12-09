@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import socketserver
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -108,3 +110,93 @@ def test_imports_only_the_standard_library():
     }
 
     assert imported <= set(sys.stdlib_module_names) | {"__future__"}
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["G880", "ABCD", " "],  # a blank SLOT, e.g. an empty padded cell
+        ["G880", "ABCD", "--clear", "--replace"],
+    ],
+)
+def test_rejects_meaningless_arguments(argv):
+    with pytest.raises(SystemExit):
+        main(argv)
+
+
+def test_a_bad_port_is_an_error_not_a_traceback():
+    with pytest.raises(SetSlotError, match="not a valid URL"):
+        connect("https://platform.wafer.space:abc")
+
+
+def test_a_binary_token_file_is_an_error(tmp_path, capsys):
+    token_file = tmp_path / "token"
+    token_file.write_bytes(b"\xff\xfe")
+
+    status = main(["--token-file", str(token_file), "G880", "ABCD", "A1"])
+
+    assert status == 1
+    assert "not a text file" in capsys.readouterr().err
+
+
+def test_a_non_ascii_token_is_an_error_that_hides_it(monkeypatch, capsys):
+    monkeypatch.setenv("SLOT_API_TOKEN", "tökén")
+
+    status = main(["G880", "ABCD", "A1"])
+
+    assert status == 1
+    assert "tökén" not in capsys.readouterr().err
+
+
+class FakePlatform(socketserver.StreamRequestHandler):
+    """Reads one HTTP request and answers 200 with ``answer``, claiming
+    ``length`` bytes (more than are sent makes the client's read incomplete)."""
+
+    answer: bytes = b""
+    length: int = 0
+
+    def handle(self) -> None:
+        content_length = 0
+        while (line := self.rfile.readline()) not in {b"\r\n", b""}:
+            name, _, value = line.decode("latin-1").partition(":")
+            if name.lower() == "content-length":
+                content_length = int(value)
+        self.rfile.read(content_length)
+        head = (
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+            f"Content-Length: {self.length}\r\nConnection: close\r\n\r\n"
+        )
+        self.wfile.write(head.encode() + self.answer)
+
+
+@pytest.fixture
+def fake_platform(request):
+    """The URL of a server answering POSTs with ``request.param``, a
+    (body, Content-Length) pair."""
+    answer, length = request.param
+    handler = type("Handler", (FakePlatform,), {"answer": answer, "length": length})
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize(
+    ("fake_platform", "error"),
+    [
+        ((b'{"success": true}', 17), "not a set-slot answer"),
+        ((b'{"succ', 100), "failed"),  # the body ends early: IncompleteRead
+    ],
+    indirect=["fake_platform"],
+)
+def test_a_wrong_answer_is_an_error_not_a_traceback(
+    fake_platform, error, monkeypatch, capsys
+):
+    monkeypatch.setenv("SLOT_API_TOKEN", SCRIPT_BEARER)
+
+    status = main(["--url", fake_platform, "G880", "ABCD", "A1"])
+
+    assert status == 1
+    assert error in capsys.readouterr().err

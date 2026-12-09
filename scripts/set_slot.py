@@ -35,6 +35,8 @@ DEFAULT_URL = "https://platform.wafer.space"
 BEARER_ENV = "SLOT_API_TOKEN"
 TIMEOUT_S = 30
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+# The keys describe() reads from a successful answer.
+ANSWER_KEYS = {"shuttle", "project", "slot", "released", "replaced", "warning"}
 
 
 class SetSlotError(Exception):
@@ -55,14 +57,17 @@ def connect(base_url: str) -> tuple[http.client.HTTPConnection, str]:
     """A connection to ``base_url`` and its path prefix. HTTPS only, except
     to this machine, so the token never crosses the network in clear."""
     parts = urllib.parse.urlsplit(base_url)
+    try:
+        port = parts.port
+    except ValueError as exc:  # e.g. https://host:abc
+        msg = f"{base_url} is not a valid URL: {exc}"
+        raise SetSlotError(msg) from exc
     if parts.scheme == "https" and parts.hostname:
         connection: http.client.HTTPConnection = http.client.HTTPSConnection(
-            parts.hostname, parts.port, timeout=TIMEOUT_S
+            parts.hostname, port, timeout=TIMEOUT_S
         )
     elif parts.scheme == "http" and parts.hostname in LOCAL_HOSTS:
-        connection = http.client.HTTPConnection(
-            parts.hostname, parts.port, timeout=TIMEOUT_S
-        )
+        connection = http.client.HTTPConnection(parts.hostname, port, timeout=TIMEOUT_S)
     else:
         msg = f"{base_url} is not an https:// URL: refusing to send the token"
         raise SetSlotError(msg)
@@ -88,7 +93,9 @@ def set_slot(base_url: str, token: str, change: SlotChange) -> dict[str, Any]:
         )
         response = connection.getresponse()
         data = response.read()
-    except OSError as exc:  # includes timeouts, refused connections, TLS errors
+    # OSError: timeouts, refused connections, TLS errors; HTTPException: a
+    # broken answer (IncompleteRead, BadStatusLine), e.g. from a proxy.
+    except (OSError, http.client.HTTPException) as exc:
         msg = f"Request to {base_url} failed: {exc}"
         raise SetSlotError(msg) from exc
     finally:
@@ -99,6 +106,9 @@ def set_slot(base_url: str, token: str, change: SlotChange) -> dict[str, Any]:
         answer = None
     if response.status != HTTPStatus.OK or not isinstance(answer, dict):
         raise SetSlotError(error_message(response.status, answer))
+    if answer.get("success") is not True or not answer.keys() >= ANSWER_KEYS:
+        msg = "HTTP 200 but not a set-slot answer: is --url right?"
+        raise SetSlotError(msg)
     return answer
 
 
@@ -121,13 +131,21 @@ def error_message(status: int, answer: object) -> str:
 
 def read_token(token_file: str | None) -> str:
     """The token from ``token_file``, else from $SLOT_API_TOKEN."""
+    source = token_file or f"${BEARER_ENV}"
     if token_file:
-        token = Path(token_file).read_text(encoding="utf-8").strip()
+        try:
+            token = Path(token_file).read_text(encoding="utf-8").strip()
+        except UnicodeDecodeError as exc:
+            msg = f"{source} is not a text file"
+            raise SetSlotError(msg) from exc
     else:
         token = os.environ.get(BEARER_ENV, "").strip()
     if not token:
-        source = token_file or f"${BEARER_ENV}"
         msg = f"No token: {source} is empty or unset"
+        raise SetSlotError(msg)
+    if not (token.isascii() and token.isprintable()) or " " in token:
+        # Never echo it: the message must not leak a mistyped token.
+        msg = f"The token in {source} has characters a token cannot contain"
         raise SetSlotError(msg)
     return token
 
@@ -168,8 +186,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--url", default=DEFAULT_URL, help=f"Default: {DEFAULT_URL}")
     args = parser.parse_args(argv)
+    args.slot = args.slot.strip()  # a blank (e.g. " ") SLOT is no SLOT
     if bool(args.slot) == args.clear:
         parser.error("give a SLOT or --clear, not both or neither")
+    if args.clear and args.replace:
+        parser.error("--replace only applies to a SLOT, not to --clear")
     return args
 
 
