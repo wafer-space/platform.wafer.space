@@ -17,6 +17,7 @@ SECRET_KEY = env("DJANGO_SECRET_KEY")
 ALLOWED_HOSTS = required_host_list("DJANGO_ALLOWED_HOSTS")
 SITE_URL = "https://platform.wafer.space"
 RUN_SHEET_TOKEN_SHA256 = env("RUN_SHEET_TOKEN_SHA256")
+SLOT_API_TOKEN_SHA256 = env("SLOT_API_TOKEN_SHA256")
 
 # DATABASES
 # ------------------------------------------------------------------------------

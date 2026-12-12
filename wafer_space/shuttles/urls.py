@@ -33,6 +33,11 @@ urlpatterns = [
         name="run_sheet_export",
     ),
     path(
+        "<str:name>/set-slot.json",
+        views.SetSlotView.as_view(),
+        name="set_slot",
+    ),
+    path(
         "<str:name>/remove-assignment/<int:slot_id>/",
         views.RemoveAssignmentView.as_view(),
         name="remove_assignment",

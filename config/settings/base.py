@@ -68,6 +68,12 @@ SITE_URL: str | None = None
 # the page (404). Set in prod from the RUN_SHEET_TOKEN_SHA256 secret.
 RUN_SHEET_TOKEN_SHA256: str | None = None
 
+# SHA-256 (hex) of the bearer token that may POST to
+# /shuttles/<name>/set-slot.json (scripts/set_slot.py) to place a project in a
+# slot. A separate token from the run-sheet one: that one only reads. None
+# disables the endpoint (404). Set in prod from the SLOT_API_TOKEN_SHA256 secret.
+SLOT_API_TOKEN_SHA256: str | None = None
+
 # Deploy target identifier displayed in page footer (alongside hostname and git commit)
 # Set via DEPLOY_TARGET in .env file (optional, e.g., "staging", "prod-us-east-1")
 DEPLOY_TARGET: str | None = env("DEPLOY_TARGET", default=None)

@@ -438,8 +438,11 @@ class ShuttleSlot(models.Model):
         """Return short human-readable size (e.g., '1×1', '0.5×1')."""
         return self.get_slot_size_display()
 
-    def reserve(self, project: Project, user: User) -> str | None:
+    def reserve(self, project: Project, user: User | None) -> str | None:
         """Reserve this slot for a project with size validation.
+
+        ``user`` is the staff member who made the reservation, or None when
+        it came through the slot API's token (services.slot_api).
 
         Allows reassignment: if the slot is already reserved, the existing
         assignment will be replaced with the new project.
