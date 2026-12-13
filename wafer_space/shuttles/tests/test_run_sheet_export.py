@@ -165,6 +165,28 @@ class TestRunSheetData:
 
         assert [p["uuid"] for p in projects] == [str(kept.id)]
 
+    def test_an_archived_project_in_a_slot_is_listed(self, client):
+        # The slot admin can put one there; a slot must not name a project
+        # the page leaves out.
+        shuttle = ShuttleFactory(name="G864")
+        other = ShuttleFactory(name="G865")
+        held = ProjectFactory(shuttle=shuttle, archived_at=timezone.now())
+        elsewhere = ProjectFactory(shuttle=other, archived_at=timezone.now())
+        for of, project in ((shuttle, held), (other, elsewhere)):
+            ShuttleSlot.objects.create(
+                shuttle=of,
+                row=0,
+                column=0,
+                slot_size=SlotSize.FULL,
+                status=ShuttleSlot.Status.RESERVED,
+                project=project,
+            )
+
+        page = get(client, "G864").json()
+
+        assert [p["uuid"] for p in page["projects"]] == [str(held.id)]
+        assert [s["project"] for s in page["slots"]] == [str(held.id)]
+
     def test_project_fields(self, client):
         shuttle = ShuttleFactory(name="G857")
         project = ProjectFactory(
