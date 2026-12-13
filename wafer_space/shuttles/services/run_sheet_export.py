@@ -1,8 +1,9 @@
 """The data a run's spreadsheet (manage-run-gsheet) reads from the platform.
 
-Every non-cancelled project, on any shuttle or none (the sheet matches
-Crowd Supply orders to projects and lays unplaced ones onto free slots),
-and every ShuttleSlot of one shuttle. Read-only.
+Every project that is neither cancelled nor archived (unless it holds one
+of the shuttle's slots), on any shuttle or none (the sheet matches Crowd
+Supply orders to projects and lays unplaced ones onto free slots), and
+every ShuttleSlot of one shuttle. Read-only.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 from django.db.models import Prefetch
+from django.db.models import Q
 
 from wafer_space.projects.models import ManufacturabilityCheck
 from wafer_space.projects.models import Project
@@ -41,6 +43,7 @@ def _project(project: Project) -> dict[str, Any]:
         "uuid": str(project.id),
         "project_id": project.project_id,
         "name": project.name,
+        "description": project.description,
         "slot_size": project.slot_size,
         "chip_on_board": project.chip_on_board,
         "order": project.crowd_supply_order_id,
@@ -69,11 +72,18 @@ def _project(project: Project) -> dict[str, Any]:
 
 
 def run_sheet_data(shuttle: Shuttle) -> dict[str, list[dict[str, Any]]]:
-    """``projects``: every non-cancelled project, oldest first; ``slots``:
-    ``shuttle``'s slots by row and column, each with its grid position,
-    size, status and the UUID of its project ("" for none)."""
+    """``projects``: every project not cancelled, oldest first, an archived
+    one only while it holds one of ``shuttle``'s slots (the sheet refuses a
+    slot whose project is not listed); ``slots``: ``shuttle``'s slots by
+    row and column, each with its grid position, size, status and the UUID
+    of its project ("" for none)."""
+    slots = ShuttleSlot.objects.filter(shuttle=shuttle).order_by("row", "column")
+    in_slot = ShuttleSlot.objects.filter(shuttle=shuttle, project__isnull=False)
     projects = (
-        Project.objects.exclude(status=Project.Status.CANCELLED)
+        Project.objects.filter(
+            Q(archived_at__isnull=True) | Q(pk__in=in_slot.values("project"))
+        )
+        .exclude(status=Project.Status.CANCELLED)
         .select_related("shuttle", "user")
         .prefetch_related(
             "shuttle_slots",
@@ -87,7 +97,6 @@ def run_sheet_data(shuttle: Shuttle) -> dict[str, list[dict[str, Any]]]:
         )
         .order_by("created_at")
     )
-    slots = ShuttleSlot.objects.filter(shuttle=shuttle).order_by("row", "column")
     return {
         "projects": [_project(p) for p in projects],
         "slots": [

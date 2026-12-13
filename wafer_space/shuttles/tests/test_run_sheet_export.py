@@ -9,6 +9,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from wafer_space.core.enums import SlotSize
 from wafer_space.projects.models import ManufacturabilityCheck
@@ -117,7 +118,7 @@ def test_a_non_ascii_setting_is_not_found_not_an_error(client, settings):
 @pytest.mark.django_db
 @pytest.mark.usefixtures("token_set")
 class TestRunSheetData:
-    """The page lists every non-cancelled project and the shuttle's slots."""
+    """The page lists every active project and the shuttle's slots."""
 
     def test_slots_of_the_shuttle_only(self, client):
         shuttle = ShuttleFactory(name="G854")
@@ -155,12 +156,44 @@ class TestRunSheetData:
 
         assert [p["uuid"] for p in projects] == [str(kept.id)]
 
+    def test_archived_projects_are_left_out(self, client):
+        shuttle = ShuttleFactory(name="G863")
+        kept = ProjectFactory(shuttle=shuttle)
+        ProjectFactory(shuttle=shuttle, archived_at=timezone.now())
+
+        projects = get(client, "G863").json()["projects"]
+
+        assert [p["uuid"] for p in projects] == [str(kept.id)]
+
+    def test_an_archived_project_in_a_slot_is_listed(self, client):
+        # The slot admin can put one there; a slot must not name a project
+        # the page leaves out.
+        shuttle = ShuttleFactory(name="G864")
+        other = ShuttleFactory(name="G865")
+        held = ProjectFactory(shuttle=shuttle, archived_at=timezone.now())
+        elsewhere = ProjectFactory(shuttle=other, archived_at=timezone.now())
+        for of, project in ((shuttle, held), (other, elsewhere)):
+            ShuttleSlot.objects.create(
+                shuttle=of,
+                row=0,
+                column=0,
+                slot_size=SlotSize.FULL,
+                status=ShuttleSlot.Status.RESERVED,
+                project=project,
+            )
+
+        page = get(client, "G864").json()
+
+        assert [p["uuid"] for p in page["projects"]] == [str(held.id)]
+        assert [s["project"] for s in page["slots"]] == [str(held.id)]
+
     def test_project_fields(self, client):
         shuttle = ShuttleFactory(name="G857")
         project = ProjectFactory(
             shuttle=shuttle,
             chip_on_board=True,
             crowd_supply_order_id="352306",
+            description="A blinky.\n\n- one LED",
             repository_url="https://github.com/example/design",
         )
         ShuttleSlot.objects.create(
@@ -178,6 +211,7 @@ class TestRunSheetData:
             "uuid": str(project.id),
             "project_id": project.project_id,
             "name": project.name,
+            "description": "A blinky.\n\n- one LED",
             "slot_size": project.slot_size,
             "chip_on_board": True,
             "order": "352306",
