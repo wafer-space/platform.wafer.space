@@ -41,6 +41,7 @@ def _project(project: Project) -> dict[str, Any]:
         "uuid": str(project.id),
         "project_id": project.project_id,
         "name": project.name,
+        "description": project.description,
         "slot_size": project.slot_size,
         "chip_on_board": project.chip_on_board,
         "order": project.crowd_supply_order_id,

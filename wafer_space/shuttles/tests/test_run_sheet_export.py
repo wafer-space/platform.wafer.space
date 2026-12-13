@@ -171,6 +171,7 @@ class TestRunSheetData:
             shuttle=shuttle,
             chip_on_board=True,
             crowd_supply_order_id="352306",
+            description="A blinky.\n\n- one LED",
             repository_url="https://github.com/example/design",
         )
         ShuttleSlot.objects.create(
@@ -188,6 +189,7 @@ class TestRunSheetData:
             "uuid": str(project.id),
             "project_id": project.project_id,
             "name": project.name,
+            "description": "A blinky.\n\n- one LED",
             "slot_size": project.slot_size,
             "chip_on_board": True,
             "order": "352306",
