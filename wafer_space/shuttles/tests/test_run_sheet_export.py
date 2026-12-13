@@ -9,6 +9,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from wafer_space.core.enums import SlotSize
 from wafer_space.projects.models import ManufacturabilityCheck
@@ -117,7 +118,7 @@ def test_a_non_ascii_setting_is_not_found_not_an_error(client, settings):
 @pytest.mark.django_db
 @pytest.mark.usefixtures("token_set")
 class TestRunSheetData:
-    """The page lists every non-cancelled project and the shuttle's slots."""
+    """The page lists every active project and the shuttle's slots."""
 
     def test_slots_of_the_shuttle_only(self, client):
         shuttle = ShuttleFactory(name="G854")
@@ -152,6 +153,15 @@ class TestRunSheetData:
         ProjectFactory(status=Project.Status.CANCELLED)
 
         projects = get(client, "G856").json()["projects"]
+
+        assert [p["uuid"] for p in projects] == [str(kept.id)]
+
+    def test_archived_projects_are_left_out(self, client):
+        shuttle = ShuttleFactory(name="G863")
+        kept = ProjectFactory(shuttle=shuttle)
+        ProjectFactory(shuttle=shuttle, archived_at=timezone.now())
+
+        projects = get(client, "G863").json()["projects"]
 
         assert [p["uuid"] for p in projects] == [str(kept.id)]
 

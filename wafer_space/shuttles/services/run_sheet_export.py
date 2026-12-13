@@ -1,8 +1,8 @@
 """The data a run's spreadsheet (manage-run-gsheet) reads from the platform.
 
-Every non-cancelled project, on any shuttle or none (the sheet matches
-Crowd Supply orders to projects and lays unplaced ones onto free slots),
-and every ShuttleSlot of one shuttle. Read-only.
+Every project that is neither cancelled nor archived, on any shuttle or
+none (the sheet matches Crowd Supply orders to projects and lays unplaced
+ones onto free slots), and every ShuttleSlot of one shuttle. Read-only.
 """
 
 from __future__ import annotations
@@ -69,11 +69,14 @@ def _project(project: Project) -> dict[str, Any]:
 
 
 def run_sheet_data(shuttle: Shuttle) -> dict[str, list[dict[str, Any]]]:
-    """``projects``: every non-cancelled project, oldest first; ``slots``:
-    ``shuttle``'s slots by row and column, each with its grid position,
-    size, status and the UUID of its project ("" for none)."""
+    """``projects``: every project neither cancelled nor archived, oldest
+    first; ``slots``: ``shuttle``'s slots by row and column, each with its
+    grid position, size, status and the UUID of its project ("" for none).
+    A project holding a slot cannot be archived, so each slot's project is
+    among them."""
     projects = (
-        Project.objects.exclude(status=Project.Status.CANCELLED)
+        Project.objects.filter(archived_at__isnull=True)
+        .exclude(status=Project.Status.CANCELLED)
         .select_related("shuttle", "user")
         .prefetch_related(
             "shuttle_slots",
