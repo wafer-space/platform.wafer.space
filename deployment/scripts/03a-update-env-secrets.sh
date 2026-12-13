@@ -134,7 +134,7 @@ else
         "(prod requires it and will not start; to revoke there, put a new digest in the secrets repo)"
 fi
 
-# Read the slot API token's SHA-256 (prod only: stage leaves the endpoint off)
+# Read the slot API token's SHA-256 (stage and prod each have their own)
 if [ -f "$SECRETS_DIR/slot-api-token-sha256" ]; then
     SLOT_API_SHA256=$(tr -d '\n' < "$SECRETS_DIR/slot-api-token-sha256")
     if ! [[ "$SLOT_API_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
@@ -151,7 +151,7 @@ else
     # No secret: drop any old digest so a removed token stops working.
     sed -i "/^SLOT_API_TOKEN_SHA256=/d" "$ENV_FILE"
     echo "- No slot-api-token-sha256 secret: the slot API is off" \
-        "(prod requires it and will not start; to revoke there, put a new digest in the secrets repo)"
+        "(stage and prod require it and will not start; to revoke there, put a new digest in the secrets repo)"
 fi
 
 # Generate CELERY_BROKER_URL from DATABASE_URL
