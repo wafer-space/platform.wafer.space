@@ -71,7 +71,8 @@ RUN_SHEET_TOKEN_SHA256: str | None = None
 # SHA-256 (hex) of the bearer token that may POST to
 # /shuttles/<name>/set-slot.json (scripts/set_slot.py) to place a project in a
 # slot. A separate token from the run-sheet one: that one only reads. None
-# disables the endpoint (404). Set in prod from the SLOT_API_TOKEN_SHA256 secret.
+# disables the endpoint (404). Set in stage and prod from the
+# SLOT_API_TOKEN_SHA256 secret (each from its own secrets repo).
 SLOT_API_TOKEN_SHA256: str | None = None
 
 # Deploy target identifier displayed in page footer (alongside hostname and git commit)

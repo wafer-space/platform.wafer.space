@@ -16,6 +16,9 @@ SECRET_KEY = env("DJANGO_SECRET_KEY")
 # silently boot with an unusable allowlist and serve HTTP 400s (issue #267).
 ALLOWED_HOSTS = required_host_list("DJANGO_ALLOWED_HOSTS")
 SITE_URL = "https://test-platform.wafer.space"
+# Its own token (test-platform.wafer.space-secrets), so the set-slot API can
+# be tried here before production.
+SLOT_API_TOKEN_SHA256 = env("SLOT_API_TOKEN_SHA256")
 
 # DATABASES
 # ------------------------------------------------------------------------------
