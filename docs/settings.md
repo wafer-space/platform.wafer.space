@@ -280,16 +280,21 @@ However, they clone from **different git repositories**:
 - Cloned to: `/home/django/.secrets/` (same path as production)
 - Contains staging OAuth secrets and API keys
 
-**Directory structure (same for both environments):**
-```
+**Directory structure (the files `03a-update-env-secrets.sh` reads):**
+```text
 /home/django/.secrets/
-├── github-oauth          # GitHub Client Secret
-├── gitlab-oauth          # GitLab Client Secret
-├── google-auth.json      # Google OAuth credentials (JSON)
-├── discord-oauth         # Discord Client Secret
-├── linkedin-oauth        # LinkedIn Client Secret
-└── mailgun               # Mailgun API key
+├── github-oauth            # GitHub Client Secret
+├── gitlab-oauth            # GitLab Client Secret
+├── google-auth.json        # Google OAuth credentials (JSON)
+├── discord-oauth           # Discord Client Secret
+├── linkedin-oauth          # LinkedIn Client Secret
+├── mailgun                 # Mailgun API key
+├── slot-api-token-sha256   # SHA-256 hex of the slot API token (own token per environment)
+└── run-sheet-token-sha256  # SHA-256 hex of the run-sheet token (production only)
 ```
+
+`03a` stops with an error if any of these is missing, except
+`run-sheet-token-sha256`, which only production needs.
 
 **How it works:**
 1. Deployment script `02a-setup-secrets.sh` clones the appropriate repository
