@@ -114,3 +114,11 @@ def test_finished_check_container_is_still_removed() -> None:
     )
 
     assert sweep(check, OWN) == ("removed", True)
+
+def test_cleanup_task_discards_beat_runs_queued_during_a_stall() -> None:
+    """Beat drops runs that waited behind a slow sweep instead of piling up."""
+    from django.conf import settings
+
+    entry = settings.CELERY_BEAT_SCHEDULE["checks-cleanup-orphaned-docker"]
+
+    assert entry["options"]["expires"] == 55

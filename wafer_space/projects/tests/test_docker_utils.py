@@ -17,6 +17,7 @@ import pytest
 from wafer_space.projects.docker_utils import create_tar_archive
 from wafer_space.projects.docker_utils import parse_docker_timestamp_float
 from wafer_space.projects.docker_utils import stream_archive_to_file
+from wafer_space.projects.docker_utils import stop_and_remove_container
 from wafer_space.projects.docker_utils import stream_container_diff_to_file
 from wafer_space.projects.docker_utils import strip_docker_timestamps
 
@@ -346,3 +347,73 @@ class TestStreamContainerDiffToFile:
         actual_sha256 = hashlib.sha256(output_path.read_bytes()).hexdigest()
         assert checksums["sha256"] == actual_sha256
         assert bytes_written == output_path.stat().st_size
+
+class TestStopAndRemoveContainer:
+    """A lost race with another sweep is success, not an error (issue #474)."""
+
+    def _container(self, status: str = "running") -> MagicMock:
+        container = MagicMock()
+        container.id = "7fd48905" + "0" * 56
+        container.status = status
+        return container
+
+    def test_stops_and_removes_a_running_container(self) -> None:
+        container = self._container()
+        logger = logging.getLogger(__name__)
+
+        stop_and_remove_container(container, logger)
+
+        container.stop.assert_called_once_with(timeout=10)
+        container.remove.assert_called_once_with(force=True)
+
+    def test_not_found_is_treated_as_success(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        container = self._container(status="exited")
+        container.remove.side_effect = docker.errors.NotFound(
+            "404 Client Error: Not Found"
+        )
+        logger = logging.getLogger(__name__)
+
+        with caplog.at_level(logging.INFO, logger=logger.name):
+            stop_and_remove_container(container, logger)
+
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+        assert any("already gone" in r.getMessage() for r in caplog.records)
+
+    @pytest.mark.parametrize("status_code", [404, 409])
+    def test_lost_race_conflict_is_treated_as_success(
+        self, caplog: pytest.LogCaptureFixture, status_code: int
+    ) -> None:
+        container = self._container(status="exited")
+        response = MagicMock(status_code=status_code)
+        container.remove.side_effect = docker.errors.APIError(
+            f"{status_code} Client Error: Conflict", response=response
+        )
+        logger = logging.getLogger(__name__)
+
+        with caplog.at_level(logging.INFO, logger=logger.name):
+            stop_and_remove_container(container, logger)
+
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+        assert any(
+            "removed by another sweep" in r.getMessage() for r in caplog.records
+        )
+
+    def test_other_api_error_is_still_logged_as_error(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        container = self._container(status="exited")
+        response = MagicMock(status_code=500)
+        container.remove.side_effect = docker.errors.APIError(
+            "500 Server Error", response=response
+        )
+        logger = logging.getLogger(__name__)
+
+        with caplog.at_level(logging.ERROR, logger=logger.name):
+            stop_and_remove_container(container, logger)
+
+        assert any(
+            r.levelno == logging.ERROR and "Failed to remove container" in r.getMessage()
+            for r in caplog.records
+        )

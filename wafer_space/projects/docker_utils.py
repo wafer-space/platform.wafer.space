@@ -125,11 +125,26 @@ def get_docker_client(server: dict) -> docker.DockerClient:
     )
 
 
+def _docker_error_status(exc: docker.errors.APIError) -> int | None:
+    """HTTP status carried by a docker-py APIError, if any."""
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        response = getattr(exc, "response", None)
+        status = getattr(response, "status_code", None)
+    return status
+
+
 def stop_and_remove_container(
     container: docker.models.containers.Container,
     logger: logging.Logger,
 ) -> None:
     """Stop and remove a Docker container safely.
+
+    A container that is already gone (404) or whose removal another sweep
+    already started (409) is a lost race, not a cleanup failure: the sweep
+    runs every 60 s and two runs can reach the same container after a Docker
+    API stall (issue #474). Treat those as success at info level; keep
+    logging real Docker errors as exceptions.
 
     Args:
         container: Docker container to remove.
@@ -139,6 +154,18 @@ def stop_and_remove_container(
         if container.status == "running":
             container.stop(timeout=10)
         container.remove(force=True)
+    except docker.errors.NotFound:
+        logger.info("Container %s is already gone", container.id)
+    except docker.errors.APIError as exc:
+        status = _docker_error_status(exc)
+        if status in (404, 409):
+            logger.info(
+                "Container %s was removed by another sweep (HTTP %s)",
+                container.id,
+                status,
+            )
+        else:
+            logger.exception("Failed to remove container %s", container.id)
     except docker.errors.DockerException:
         logger.exception("Failed to remove container %s", container.id)
 

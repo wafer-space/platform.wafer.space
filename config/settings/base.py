@@ -724,6 +724,10 @@ CELERY_BEAT_SCHEDULE = {
     "checks-cleanup-orphaned-docker": {
         "task": "wafer_space.projects.tasks_checks.checks_cleanup_orphaned_docker",
         "schedule": 60.0,
+        # A run blocked on a stalled Docker API holds its worker for up to
+        # DOCKER_CLIENT_TIMEOUT (300 s). Discard beat runs queued behind it
+        # instead of letting them pile up and race on removes (issue #474).
+        "options": {"expires": 55},
     },
     "checks-cleanup-stale-files": {
         "task": "wafer_space.projects.tasks_checks.checks_cleanup_stale_files",
