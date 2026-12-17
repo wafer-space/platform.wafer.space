@@ -16,8 +16,8 @@ import pytest
 
 from wafer_space.projects.docker_utils import create_tar_archive
 from wafer_space.projects.docker_utils import parse_docker_timestamp_float
-from wafer_space.projects.docker_utils import stream_archive_to_file
 from wafer_space.projects.docker_utils import stop_and_remove_container
+from wafer_space.projects.docker_utils import stream_archive_to_file
 from wafer_space.projects.docker_utils import stream_container_diff_to_file
 from wafer_space.projects.docker_utils import strip_docker_timestamps
 
@@ -348,6 +348,7 @@ class TestStreamContainerDiffToFile:
         assert checksums["sha256"] == actual_sha256
         assert bytes_written == output_path.stat().st_size
 
+
 class TestStopAndRemoveContainer:
     """A lost race with another sweep is success, not an error (issue #474)."""
 
@@ -396,9 +397,7 @@ class TestStopAndRemoveContainer:
             stop_and_remove_container(container, logger)
 
         assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
-        assert any(
-            "removed by another sweep" in r.getMessage() for r in caplog.records
-        )
+        assert any("removed by another sweep" in r.getMessage() for r in caplog.records)
 
     def test_other_api_error_is_still_logged_as_error(
         self, caplog: pytest.LogCaptureFixture
@@ -414,6 +413,7 @@ class TestStopAndRemoveContainer:
             stop_and_remove_container(container, logger)
 
         assert any(
-            r.levelno == logging.ERROR and "Failed to remove container" in r.getMessage()
+            r.levelno == logging.ERROR
+            and "Failed to remove container" in r.getMessage()
             for r in caplog.records
         )
