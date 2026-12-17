@@ -14,6 +14,7 @@ from dataclasses import field
 from unittest.mock import patch
 
 import pytest
+from django.conf import settings
 
 from wafer_space.projects.models import ManufacturabilityCheck
 from wafer_space.projects.tasks_checks import _cleanup_container_if_orphaned
@@ -114,3 +115,14 @@ def test_finished_check_container_is_still_removed() -> None:
     )
 
     assert sweep(check, OWN) == ("removed", True)
+
+
+def test_cleanup_task_discards_beat_runs_queued_during_a_stall() -> None:
+    """Beat drops runs that waited behind a slow sweep instead of piling up."""
+    one_interval_less = 55
+    entry = settings.CELERY_BEAT_SCHEDULE["checks-cleanup-orphaned-docker"]
+
+    assert isinstance(entry, dict)
+    options = entry.get("options")
+    assert isinstance(options, dict)
+    assert options.get("expires") == one_interval_less
