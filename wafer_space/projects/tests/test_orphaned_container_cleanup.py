@@ -122,4 +122,7 @@ def test_cleanup_task_discards_beat_runs_queued_during_a_stall() -> None:
     one_interval_less = 55
     entry = settings.CELERY_BEAT_SCHEDULE["checks-cleanup-orphaned-docker"]
 
-    assert entry["options"]["expires"] == one_interval_less
+    assert isinstance(entry, dict)
+    options = entry.get("options")
+    assert isinstance(options, dict)
+    assert options.get("expires") == one_interval_less
